@@ -1,37 +1,31 @@
-# Module 12 Reflection
+# Reflection
 
-I connected the existing user and calculation models to HTTP endpoints for
-registration, login, and persistent calculation BREAD. The endpoints use the
-required `/users/...` URLs and Pydantic schemas. Calculations retain the existing
-two-operand design, with results computed on demand.
+The main integration task was connecting account forms to the existing
+registration and JWT authentication API. Keeping one registration handler and one
+login handler behind both URL patterns preserves validation, password hashing,
+and response behavior. Serving the templates and static assets through FastAPI
+also keeps browser requests on the same origin.
 
-One challenge was making JWT authentication work with both the database and the
-interactive API documentation. Login verifies bcrypt password hashes and returns
-the existing access-token response. The bearer dependency looks up the actual user
-record, so deleted users and inactive users cannot access calculations. Every
-calculation query includes the authenticated user's ID. Create and update requests
-also check the supplied `user_id` to prevent assigning calculations to another user.
+The frontend has to follow the API's response shape. Login returns the
+account inside `user`, and errors use `error`. Reading these fields correctly
+lets the page show the signed-in username and useful failure messages. The
+frontend stores the access token and checks it against `/users/me` on page load,
+so a saved token alone does not establish an authenticated session. Invalid or
+expired tokens are cleared, and logout removes the browser's copy.
 
-Boundary checks exposed two validation gaps: bcrypt ignored password bytes after
-the first 72, and the email schema allowed values longer than the database column.
-Registration and login now enforce the 72-byte UTF-8 password limit, and email
-validation matches the 120-character column. Regression tests cover ASCII and
-multibyte passwords, an extra password suffix, and email lengths around the limit.
+Password validation required care because bcrypt's limit is measured in UTF-8
+bytes rather than characters. A multibyte password can pass a character-length
+check and still exceed 72 bytes. The browser therefore uses `TextEncoder` for the
+byte limit while retaining the existing six-character minimum and character
+requirements. Login checks presence and byte length without imposing registration
+strength rules on an incorrect password; the server can then return the expected
+401 credential error.
 
-The complete local run passed all 230 tests, including 88 API route tests and the
-slow integration tests, with 98% coverage for the `app` package. The Docker image
-also passed startup, registration, login, calculation BREAD, and original arithmetic
-checks without the source directory mounted into the container.
-Browser checks through the built-in Swagger UI verified registration, login,
-bearer authorization, and every BREAD operation.
+The test design separates browser validation failures from API failures. Invalid
+form values should show feedback without sending a registration request, while
+duplicate accounts and wrong credentials should display the server's response.
+Positive tests verify persistence, bcrypt hashing, token storage, bearer headers,
+reload behavior, and logout. Unique account data, fresh browser contexts, database
+cleanup, and response-based waits keep the tests independent and avoid fixed
+sleep delays.
 
-Local Docker verification also exposed a test-environment issue: the pinned older
-Playwright version could not install its fallback font packages on the current
-Debian image. The temporary verification container used the available Debian
-browser libraries instead. Application dependencies and the existing security
-pins were preserved.
-
-The existing GitHub Actions pipeline still runs tests, builds and scans the
-image, then publishes to Docker Hub after a successful push to `main`. It now
-tests pushes on every branch while keeping publication limited to pushes to
-`main`.
