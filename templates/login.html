@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+
+{% block title %}Login{% endblock %}
+
+{% block content %}
+<div class="auth-card" aria-labelledby="page-title">
+    <h1 id="page-title">Welcome back</h1>
+    <p class="auth-intro">Log in to your Calculator account.</p>
+
+    <div id="errorAlert" class="auth-message error" tabindex="-1" hidden role="alert">
+      <span id="errorMessage"></span>
+    </div>
+
+    <div id="successAlert" class="auth-message success" hidden role="status">
+      <span id="successMessage"></span>
+    </div>
+
+    <form id="loginForm" action="/login" method="post" novalidate>
+      <div>
+        <label for="username">Email or username</label>
+        <input type="text" id="username" name="username" autocomplete="username" required>
+      </div>
+
+      <div>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required>
+      </div>
+
+      <div>
+        <button type="submit" class="auth-submit">
+          Log in
+        </button>
+      </div>
+    </form>
+
+    <p class="auth-footer"><a href="/">Continue to calculator</a></p>
+
+    <p class="auth-footer">
+      Don't have an account?
+      <a href="/register">Register now</a>
+    </p>
+</div>
+
+<noscript><p>Enable JavaScript to use this login form.</p></noscript>
+{% endblock %}

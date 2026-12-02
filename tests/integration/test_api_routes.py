@@ -69,6 +69,42 @@ def test_registration_persists_hashed_password(api_client, db_session):
     assert "password_hash" not in data
 
 
+def test_short_auth_routes_share_existing_handlers(api_client):
+    registered = api_client.post("/register", json={
+        "username": "shortpaths", "email": "shortpaths@example.com", "password": "TestPass123",
+    })
+    assert registered.status_code == 201
+    logged_in = api_client.post("/login", json={"username": "shortpaths@example.com", "password": "TestPass123"})
+    assert logged_in.status_code == 200
+    assert logged_in.json()["user"]["id"] == registered.json()["id"]
+    duplicate = api_client.post("/users/register", json={
+        "username": "shortpaths", "email": "shortpaths@example.com", "password": "TestPass123",
+    })
+    assert duplicate.status_code == 400
+    invalid = api_client.post("/login", json={"username": "shortpaths", "password": "wrong"})
+    assert invalid.status_code == 401
+    assert invalid.json() == {"error": "Invalid username or password"}
+
+
+def test_current_user_returns_authenticated_account(api_client, authenticated):
+    user, headers = authenticated
+    response = api_client.get("/users/me", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["id"] == user["id"]
+    assert response.json()["username"] == user["username"]
+    assert "password_hash" not in response.json()
+
+
+def test_current_user_rejects_inactive_account(api_client, authenticated, db_session):
+    user, headers = authenticated
+    saved_user = db_session.get(User, UUID(user["id"]))
+    saved_user.is_active = False
+    db_session.commit()
+    response = api_client.get("/users/me", headers=headers)
+    assert response.status_code == 400
+    assert response.json() == {"error": "Inactive user"}
+
+
 @pytest.mark.parametrize("field", ["username", "email"])
 def test_duplicate_registration(api_client, authenticated, db_session, field):
     user, _ = authenticated
