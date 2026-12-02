@@ -25,6 +25,7 @@ jobs:
          --health-retries 5
    env:
      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fastapi_test_db
+     JWT_SECRET_KEY: ci-test-signing-key
    steps:
      - uses: actions/checkout@v5
      - uses: actions/setup-python@v6
@@ -47,12 +48,27 @@ jobs:
          pip install -r requirements.txt
          playwright install --with-deps chromium
 
-     - name: Run tests
+     - name: Run unit tests
        run: |
          source venv/bin/activate
          pytest tests/unit/ --junitxml=test-results/unit.xml
+
+     - name: Run integration tests
+       run: |
+         source venv/bin/activate
          pytest tests/integration/ --run-slow --junitxml=test-results/integration.xml
+
+     - name: Run Playwright E2E tests
+       run: |
+         source venv/bin/activate
          pytest tests/e2e/ --junitxml=test-results/e2e.xml
+
+     - name: Upload test results
+       if: always()
+       uses: actions/upload-artifact@v4
+       with:
+         name: test-results
+         path: test-results/
 
  security:
    needs: test
