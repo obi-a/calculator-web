@@ -1,0 +1,65 @@
+{% extends "layout.html" %}
+
+{% block title %}Register{% endblock %}
+
+{% block content %}
+<div class="auth-card" aria-labelledby="page-title">
+    <h1 id="page-title">Create your account</h1>
+    <p class="auth-intro">Register to get started with Calculator.</p>
+
+    <div id="errorAlert" class="auth-message error" tabindex="-1" hidden role="alert">
+      <span id="errorMessage"></span>
+    </div>
+
+    <div id="successAlert" class="auth-message success" hidden role="status">
+      <span id="successMessage"></span>
+    </div>
+
+    <form id="registrationForm" action="/register" method="post" novalidate>
+      <div>
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" autocomplete="username" minlength="3" maxlength="50" aria-describedby="username-help" required>
+        <p class="field-help" id="username-help">Use 3–50 characters for your username.</p>
+      </div>
+
+      <div>
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" autocomplete="email" maxlength="120" required>
+      </div>
+
+      <div>
+        <label for="first_name">First name (optional)</label>
+        <input type="text" id="first_name" name="first_name" autocomplete="given-name" maxlength="50">
+      </div>
+
+      <div>
+        <label for="last_name">Last name (optional)</label>
+        <input type="text" id="last_name" name="last_name" autocomplete="family-name" maxlength="50">
+      </div>
+
+      <div>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="new-password" minlength="6" aria-describedby="password-help" required>
+        <p class="field-help" id="password-help">Password: at least 6 characters with an uppercase letter, a lowercase letter, and a number. Maximum 72 UTF-8 bytes.</p>
+      </div>
+
+      <div>
+        <label for="confirm_password">Confirm password</label>
+        <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required>
+      </div>
+
+      <div>
+        <button type="submit" class="auth-submit">
+          Create account
+        </button>
+      </div>
+    </form>
+
+    <p class="auth-footer">
+      Already have an account?
+      <a href="/login">Log in</a>
+    </p>
+</div>
+
+<noscript><p>Enable JavaScript to use this register form.</p></noscript>
+{% endblock %}

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Calculator{% endblock %} | Calculator</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="auth-page">
+    {% include "account_nav.html" %}
+
+    <main class="auth-shell">
+        {% block content %}{% endblock %}
+    </main>
+
+
+    <script src="{{ url_for('static', path='js/auth.js') }}"></script>
+</body>
+</html>

@@ -5,7 +5,8 @@ from math import isfinite
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
 from fastapi.exceptions import RequestValidationError
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Calculator API", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Setup templates directory
 templates = Jinja2Templates(directory="templates")
@@ -84,12 +86,22 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         content={"error": error_messages},
     )
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
     """
     Serve the index.html template.
     """
     return templates.TemplateResponse(request=request, name="index.html")
+
+
+@app.get("/register", response_class=HTMLResponse, tags=["web"])
+async def register_page(request: Request):
+    return templates.TemplateResponse(request=request, name="register.html")
+
+
+@app.get("/login", response_class=HTMLResponse, tags=["web"])
+async def login_page(request: Request):
+    return templates.TemplateResponse(request=request, name="login.html")
 
 @app.post("/add", response_model=OperationResponse, responses={400: {"model": ErrorResponse}})
 async def add_route(operation: OperationRequest):
@@ -142,6 +154,8 @@ async def divide_route(operation: OperationRequest):
         logger.error(f"Divide Operation Internal Error: {str(e)}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
+@app.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED,
+          responses=error_responses(400), tags=["users"])
 @app.post("/users/register", response_model=UserRead, status_code=status.HTTP_201_CREATED,
           responses=error_responses(400), tags=["users"])
 def register(user_create: UserCreate, db: Session = Depends(get_db)):
@@ -164,6 +178,7 @@ def register(user_create: UserCreate, db: Session = Depends(get_db)):
         raise
 
 
+@app.post("/login", response_model=Token, responses=error_responses(400, 401), tags=["users"])
 @app.post("/users/login", response_model=Token, responses=error_responses(400, 401), tags=["users"])
 def login(user_login: UserLogin, db: Session = Depends(get_db)):
     """Verify a username or email and password, returning a bearer JWT."""
@@ -179,6 +194,12 @@ def login(user_login: UserLogin, db: Session = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
     return auth_result
+
+
+@app.get("/users/me", response_model=UserRead, responses=error_responses(400, 401), tags=["users"])
+def read_current_user(current_user: UserRead = Depends(get_current_active_user)):
+    """Return the active account associated with the bearer token."""
+    return current_user
 
 
 def validate_calculation(data: CalculationCreate, current_user: UserRead):

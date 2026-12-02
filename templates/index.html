@@ -25,6 +25,9 @@
     -->
     
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="{{ url_for('static', path='/css/auth.css') }}">
+    <script src="{{ url_for('static', path='/js/auth.js') }}" defer></script>
     <!--
         <meta> Tag: Character Set
         
@@ -112,6 +115,8 @@
     </style>
 </head>
 <body>
+    {% include "account_nav.html" %}
+    <p id="session-message" class="session-message" role="status" hidden></p>
     <!--
         <body> Section
         
