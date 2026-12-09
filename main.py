@@ -103,6 +103,26 @@ async def register_page(request: Request):
 async def login_page(request: Request):
     return templates.TemplateResponse(request=request, name="login.html")
 
+
+@app.get("/dashboard", response_class=HTMLResponse, tags=["web"])
+def dashboard_page(request: Request):
+    """Serve the workspace; calculation data requires authenticated API requests."""
+    return templates.TemplateResponse(request=request, name="dashboard.html")
+
+
+@app.get("/dashboard/view/{calc_id}", response_class=HTMLResponse, tags=["web"])
+def view_calculation_page(request: Request, calc_id: UUID):
+    return templates.TemplateResponse(
+        request=request, name="view_calculation.html", context={"calc_id": str(calc_id)},
+    )
+
+
+@app.get("/dashboard/edit/{calc_id}", response_class=HTMLResponse, tags=["web"])
+def edit_calculation_page(request: Request, calc_id: UUID):
+    return templates.TemplateResponse(
+        request=request, name="edit_calculation.html", context={"calc_id": str(calc_id)},
+    )
+
 @app.post("/add", response_model=OperationResponse, responses={400: {"model": ErrorResponse}})
 async def add_route(operation: OperationRequest):
     """

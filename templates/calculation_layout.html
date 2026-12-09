@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/calculations.css') }}">
+{% endblock %}
+{% block content %}
+<div class="calculation-shell">
+    <p id="session-message" role="status" hidden></p>
+    <div data-calculations-page="{% block calculation_page %}{% endblock %}"
+         {% if calc_id %}data-calculation-id="{{ calc_id }}"{% endif %} hidden>
+        <div id="errorAlert" class="auth-message error" role="alert" tabindex="-1" hidden>
+            <span id="errorMessage"></span>
+        </div>
+        <div id="successAlert" class="auth-message success" role="status" hidden>
+            <span id="successMessage"></span>
+        </div>
+        {% block calculation_content %}{% endblock %}
+    </div>
+    <noscript><p>Enable JavaScript to manage your saved calculations.</p></noscript>
+</div>
+{% endblock %}

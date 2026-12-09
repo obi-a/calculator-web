@@ -1,0 +1,25 @@
+{% extends "calculation_layout.html" %}
+{% block title %}Edit calculation{% endblock %}
+{% block calculation_page %}edit{% endblock %}
+{% block calculation_content %}
+<h1>Edit calculation</h1>
+<a href="/dashboard">Back to my calculations</a>
+<p id="loadingState">Loading calculation…</p>
+<section id="editCard" class="calculation-card" aria-labelledby="editTitle" hidden>
+    <h2 id="editTitle">Update calculation</h2>
+    <form id="editCalculationForm" novalidate>
+        {% include "calculation_fields.html" %}
+        <div class="calculation-actions">
+            <button type="submit">Save changes</button>
+            <a href="/dashboard/view/{{ calc_id }}">Cancel</a>
+        </div>
+    </form>
+    <p>Saved result: <span id="savedResult" class="calculation-result"></span></p>
+    <a id="viewLink" href="/dashboard/view/{{ calc_id }}">View saved calculation</a>
+</section>
+<div id="errorState" class="calculation-card" hidden>
+    <h2>Calculation unavailable</h2>
+    <p>The calculation may have been deleted or may belong to another account.</p>
+    <button id="retryCalculation" type="button">Try again</button>
+</div>
+{% endblock %}
