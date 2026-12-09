@@ -44,24 +44,45 @@
 
     async function requestJSON(url, options = {}) {
         const response = await fetch(url, options);
-        const data = await response.json();
+        const data = response.status === 204 ? null : await response.json().catch(() => null);
         if (!response.ok) {
-            const error = new Error(data.error || "The request failed. Please try again.");
+            const error = new Error(data?.error || "The request failed. Please try again.");
             error.status = response.status;
             throw error;
         }
         return data;
     }
 
+    async function authenticatedRequest(url, options = {}) {
+        const token = localStorage.getItem(tokenKey);
+        try {
+            return await requestJSON(url, {
+                ...options,
+                headers: { ...options.headers, Authorization: `Bearer ${token}` },
+            });
+        } catch (error) {
+            if (error.status === 401 && localStorage.getItem(tokenKey) === token) {
+                localStorage.removeItem(tokenKey);
+                renderAccount(null);
+                document.querySelector("[data-calculations-page]").hidden = true;
+                window.location.replace("/login?session=expired");
+            }
+            throw error;
+        }
+    }
+
     async function loadAccount() {
         let token;
         try {
             token = localStorage.getItem(tokenKey);
-            if (!token) return;
+            if (!token) return null;
             const user = await requestJSON("/users/me", {
                 headers: { Authorization: `Bearer ${token}` },
             });
-            if (localStorage.getItem(tokenKey) === token) renderAccount(user);
+            if (localStorage.getItem(tokenKey) === token) {
+                renderAccount(user);
+                return user;
+            }
         } catch (error) {
             if (token && localStorage.getItem(tokenKey) !== token) return;
             if (error.status === 401 || error.status === 400) {
@@ -70,6 +91,7 @@
                 announceSession(error.status === 401
                     ? "Your session has expired. Please log in again."
                     : error.message);
+                return null;
             } else {
                 announceSession("Unable to check your session. Please reload the page to try again.");
             }
@@ -176,5 +198,24 @@
 
     if (registrationForm) attachForm(registrationForm, true);
     if (loginForm) attachForm(loginForm, false);
-    loadAccount();
+    async function initializePage() {
+        if (loginForm && new URLSearchParams(window.location.search).get("session") === "expired") {
+            announceSession("Your session has expired. Please log in again.");
+        }
+        const user = await loadAccount();
+        const workspace = document.querySelector("[data-calculations-page]");
+        if (!workspace) return;
+        if (user === null) {
+            window.location.replace("/login");
+        } else if (user) {
+            try {
+                const { initializeCalculations } = await import("./calculations.js");
+                await initializeCalculations(workspace, user, authenticatedRequest);
+            } catch (error) {
+                announceSession("Unable to open your calculations. Please reload the page to try again.");
+            }
+        }
+    }
+
+    initializePage();
 })();

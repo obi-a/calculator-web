@@ -1,0 +1,21 @@
+{% extends "calculation_layout.html" %}
+{% block title %}View calculation{% endblock %}
+{% block calculation_page %}view{% endblock %}
+{% block calculation_content %}
+<h1>View calculation</h1>
+<a href="/dashboard">Back to my calculations</a>
+<p id="loadingState">Loading calculation…</p>
+<section id="calculationCard" class="calculation-card" aria-label="Calculation details" hidden>
+    <h2>Saved calculation</h2>
+    <dl id="calcDetails" class="calculation-details"></dl>
+    <div class="calculation-actions">
+        <a id="editLink" href="/dashboard/edit/{{ calc_id }}">Edit calculation</a>
+        <button id="deleteBtn" type="button" class="danger">Delete calculation</button>
+    </div>
+</section>
+<div id="errorState" class="calculation-card" hidden>
+    <h2>Calculation unavailable</h2>
+    <p>The calculation may have been deleted or may belong to another account.</p>
+    <button id="retryCalculation" type="button">Try again</button>
+</div>
+{% endblock %}

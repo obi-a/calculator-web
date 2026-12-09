@@ -1,0 +1,39 @@
+{% extends "calculation_layout.html" %}
+{% block title %}My calculations{% endblock %}
+{% block calculation_page %}dashboard{% endblock %}
+{% block calculation_content %}
+<h1>My calculations</h1>
+<p>Create calculations and manage your saved history.</p>
+<section class="calculation-card" aria-labelledby="newCalculationTitle">
+    <h2 id="newCalculationTitle">New calculation</h2>
+    <form id="calculationForm" novalidate>
+        {% include "calculation_fields.html" %}
+        <div class="calculation-actions">
+            <button type="submit">Save calculation</button>
+        </div>
+    </form>
+</section>
+<section class="calculation-card" aria-labelledby="historyTitle">
+    <h2 id="historyTitle">Calculation history</h2>
+    <div class="calculation-table">
+        <table>
+            <caption>Your saved calculations</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Operation</th>
+                    <th scope="col">First number</th>
+                    <th scope="col">Second number</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="calculationsTable">
+                <tr><td colspan="5">Loading calculations…</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="calculation-actions">
+        <button id="reloadCalculations" type="button">Reload history</button>
+    </div>
+</section>
+{% endblock %}

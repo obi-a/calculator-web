@@ -1,0 +1,20 @@
+<div class="calculation-fields">
+    <div>
+        <label for="calcType">Operation type</label>
+        <select id="calcType" name="type" required>
+            <option value="add">Addition</option>
+            <option value="subtract">Subtraction</option>
+            <option value="multiply">Multiplication</option>
+            <option value="divide">Division</option>
+        </select>
+    </div>
+    <div>
+        <label for="operandA">First number</label>
+        <input id="operandA" name="a" type="text" inputmode="decimal" required aria-describedby="operandHelp">
+    </div>
+    <div>
+        <label for="operandB">Second number</label>
+        <input id="operandB" name="b" type="text" inputmode="decimal" required aria-describedby="operandHelp">
+    </div>
+</div>
+<p id="operandHelp" class="field-help">Enter two finite numbers. Decimals, negative numbers, and scientific notation are supported.</p>
