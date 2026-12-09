@@ -1,71 +1,48 @@
-# tests/e2e/test_e2e.py
+"""Exercise the landing page and entry into the authenticated calculator."""
 
-import pytest  # Import the pytest framework for writing and running tests
+from pathlib import Path
+
+import pytest
 from playwright.sync_api import expect
 
-# The following decorators and functions define E2E tests for the FastAPI calculator application.
+from tests.e2e.test_auth import account_data, registered_account, login_through_form
 
-@pytest.mark.e2e
-def test_hello_world(page, fastapi_server):
-    """
-    Test that the homepage displays "Hello World".
+pytestmark = pytest.mark.e2e
 
-    This test verifies that when a user navigates to the homepage of the application,
-    the main header (`<h1>`) correctly displays the text "Hello World". This ensures
-    that the server is running and serving the correct template.
-    """
-    # Navigate the browser to the homepage URL of the FastAPI application.
+
+def test_homepage_and_login_navigation(page, fastapi_server):
     page.goto(fastapi_server)
-    
-    # Use an assertion to check that the text within the first <h1> tag is exactly "Hello World".
-    # If the text does not match, the test will fail.
-    assert page.inner_text('h1') == 'Hello World'
+    expect(page.get_by_role("heading", name="Welcome to the Calculations App", exact=True)).to_be_visible()
+    expect(page.locator("form")).to_have_count(0)
+    expect(page.get_by_role("link", name="Open calculator", exact=True)).to_be_hidden()
+    Path("test-results").mkdir(exist_ok=True)
+    page.screenshot(path="test-results/home-page.png", full_page=True)
+    page.get_by_role("link", name="Login", exact=True).click()
+    expect(page).to_have_url(f"{fastapi_server}/login")
+    expect(page.get_by_label("Email or username")).to_be_visible()
 
-@pytest.mark.e2e
-def test_calculator_add(page, fastapi_server):
-    """
-    Test the addition functionality of the calculator.
 
-    This test simulates a user performing an addition operation using the calculator
-    on the frontend. It fills in two numbers, clicks the "Add" button, and verifies
-    that the result displayed is correct.
-    """
-    # Navigate the browser to the homepage URL of the FastAPI application.
+def test_signed_in_homepage_opens_calculator(page, fastapi_server, registered_account):
+    token_data = login_through_form(page, fastapi_server, registered_account)
     page.goto(fastapi_server)
-    
-    # Fill in the first number input field (with id 'a') with the value '10'.
-    page.fill('#a', '10')
-    
-    # Fill in the second number input field (with id 'b') with the value '5'.
-    page.fill('#b', '5')
-    
-    # Click the button that has the exact text "Add". This triggers the addition operation.
-    page.click('button:text("Add")')
-    
-    # Wait for the request to finish and the page to display the result.
-    expect(page.locator('#result')).to_have_text('Calculation Result: 15')
+    expect(page.get_by_role("link", name="Open calculator", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="Login", exact=True)).to_be_hidden()
+    with page.expect_response(f"{fastapi_server}/calculations") as response:
+        page.get_by_role("link", name="Open calculator", exact=True).click()
+    assert response.value.status == 200
+    assert response.value.request.headers["authorization"] == f"Bearer {token_data['access_token']}"
+    expect(page).to_have_url(f"{fastapi_server}/dashboard")
+    expect(page.get_by_label("First number", exact=True)).to_be_visible()
+    expect(page.locator("#calculationsTable")).to_contain_text("No calculations yet.")
 
-@pytest.mark.e2e
-def test_calculator_divide_by_zero(page, fastapi_server):
-    """
-    Test the divide by zero functionality of the calculator.
 
-    This test simulates a user attempting to divide a number by zero using the calculator.
-    It fills in the numbers, clicks the "Divide" button, and verifies that the appropriate
-    error message is displayed. This ensures that the application correctly handles invalid
-    operations and provides meaningful feedback to the user.
-    """
-    # Navigate the browser to the homepage URL of the FastAPI application.
+def test_homepage_mobile_registration_navigation(page, fastapi_server):
+    page.set_viewport_size({"width": 390, "height": 844})
     page.goto(fastapi_server)
-    
-    # Fill in the first number input field (with id 'a') with the value '10'.
-    page.fill('#a', '10')
-    
-    # Fill in the second number input field (with id 'b') with the value '0', attempting to divide by zero.
-    page.fill('#b', '0')
-    
-    # Click the button that has the exact text "Divide". This triggers the division operation.
-    page.click('button:text("Divide")')
-    
-    # Wait for the request to finish and the page to display the error.
-    expect(page.locator('#result')).to_have_text('Error: Cannot divide by zero!')
+    expect(page.get_by_role("heading", name="Welcome to the Calculations App", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    Path("test-results").mkdir(exist_ok=True)
+    page.screenshot(path="test-results/home-mobile.png", full_page=True)
+    page.get_by_role("link", name="Register", exact=True).click()
+    expect(page).to_have_url(f"{fastapi_server}/register")
+    expect(page.get_by_label("Confirm password", exact=True)).to_be_visible()

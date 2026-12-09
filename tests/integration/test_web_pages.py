@@ -18,7 +18,7 @@ def web_client():
 
 
 @pytest.mark.parametrize(("path", "expected"), [
-    ("/", "Hello World"),
+    ("/", "Welcome to the Calculations App"),
     ("/register", "Create your account"),
     ("/login", "Welcome back"),
     ("/dashboard", "My calculations"),
@@ -34,6 +34,7 @@ def test_public_pages(web_client, path, expected):
     assert 'name="viewport"' in response.text
     assert "/static/js/auth.js" in response.text
     assert "/static/css/auth.css" in response.text
+    assert "/static/css/style.css" in response.text
 
 
 @pytest.mark.parametrize(("path", "content_type"), [
@@ -41,6 +42,7 @@ def test_public_pages(web_client, path, expected):
     ("/static/css/auth.css", "text/css"),
     ("/static/js/calculations.js", "javascript"),
     ("/static/css/calculations.css", "text/css"),
+    ("/static/css/style.css", "text/css"),
 ])
 def test_auth_assets(web_client, path, content_type):
     response = web_client.get(path)
@@ -80,5 +82,14 @@ def test_calculation_pages_do_not_embed_private_records(web_client, path):
     assert "/static/css/calculations.css" in response.text
     assert "Loading calculation" in response.text
     assert '<div data-calculations-page=' in response.text
-    assert ' hidden>' in response.text
+    assert ' hidden' in response.text
     assert 'class="row-actions"' not in response.text
+
+
+def test_homepage_introduces_authenticated_calculator(web_client):
+    response = web_client.get("/")
+    assert "Open calculator" in response.text
+    assert 'href="/dashboard"' in response.text
+    assert "Save History" in response.text
+    assert '<form' not in response.text
+    assert '<script src="https://' not in response.text
