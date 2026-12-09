@@ -96,7 +96,7 @@ def test_calculation_bread(page, fastapi_server, dashboard, db_session, operatio
     with page.expect_response(lambda response: response.request.method == "DELETE") as response:
         page.get_by_role("button", name="Delete calculation", exact=True).click()
     assert response.value.status == 204
-    assert response.value.body() == b""
+    # The API suite checks the empty body; Chromium omits 204 response bodies.
     expect(page.get_by_role("status")).to_contain_text("Calculation deleted successfully.")
     db_session.expire_all()
     assert db_session.get(Calculation, UUID(created["id"])) is None
@@ -289,3 +289,19 @@ def test_dashboard_mobile_layout(page, dashboard):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     Path("test-results").mkdir(exist_ok=True)
     page.screenshot(path="test-results/calculations-mobile.png", full_page=True)
+
+
+def test_edit_preview_does_not_save_changes(page, fastapi_server, dashboard, db_session):
+    saved = create_saved_calculation(fastapi_server, dashboard)
+    page.goto(f"{fastapi_server}/dashboard/edit/{saved['id']}")
+    expect(page.locator("#savedResult")).to_have_text("12")
+    fill_calculation(page, "6", "7", "multiply")
+    expect(page.locator("#previewResult")).to_have_text("6 × 7 = 42")
+    expect(page.locator("#savedResult")).to_have_text("12")
+    record = db_session.get(Calculation, UUID(saved["id"]))
+    assert (record.a, record.b, record.type) == (10, 2, "add")
+    Path("test-results").mkdir(exist_ok=True)
+    page.screenshot(path="test-results/edit-calculation.png", full_page=True)
+    fill_calculation(page, "6", "0", "divide")
+    expect(page.locator("#previewResult")).to_have_text("Enter two valid numbers to preview the result.")
+    expect(page.get_by_role("alert")).to_be_hidden()

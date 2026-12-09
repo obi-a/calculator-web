@@ -124,7 +124,7 @@ def test_login_and_authenticated_session(page, fastapi_server, registered_accoun
     expect(page.get_by_label("Password", exact=True)).to_be_empty()
 
     with page.expect_response(f"{fastapi_server}/users/me") as response:
-        page.get_by_role("link", name="Continue to calculator").click()
+        page.get_by_role("link", name="Manage saved calculations").click()
     assert response.value.status == 200
     assert response.value.request.headers["authorization"] == f"Bearer {stored_token}"
     assert response.value.json()["id"] == registered_account["id"]
