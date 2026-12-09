@@ -1,87 +1,43 @@
-.auth-page {
-    color-scheme: dark;
+html { scroll-behavior: smooth; }
+body {
     margin: 0;
-    background: #121212;
-    color: #eee;
-    font: 1rem/1.5 Arial, sans-serif;
+    font-family: Inter, Arial, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.5;
 }
-
-.account-nav, .auth-shell, .auth-shell * { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .account-nav {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    min-height: 4rem;
     gap: 1rem;
-    max-width: 64rem;
-    margin: 0 auto;
-    padding: 1.25rem;
-    text-align: left;
-    font: 1rem/1.5 Arial, sans-serif;
-    border-bottom: 1px solid #777;
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+    color: #fff;
 }
-.account-nav a, .auth-shell a { color: #a8c8ff; text-underline-offset: 0.2em; }
-.account-nav .account-brand { font-weight: 700; color: inherit; text-decoration: none; }
-.light .account-nav a { color: #1f4d89; }
-.light .account-nav .account-brand { color: inherit; }
-.account-links { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; }
-.account-links span { overflow-wrap: anywhere; }
+.account-brand { color: #fff; font-size: 1.25rem; font-weight: 700; text-decoration: none; }
+.account-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem; max-width: 100%; font-size: 0.875rem; }
+.account-links a { color: #fff; font-weight: 500; text-decoration: none; }
+.account-links a:hover { text-decoration: underline; text-underline-offset: 0.25em; }
+.account-links span { overflow-wrap: anywhere; min-width: 0; }
 .account-links button {
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    border: 1px solid #888;
-    border-radius: 0.4rem;
-    padding: 0.4rem 0.75rem;
-    cursor: pointer;
-}
-.auth-shell { width: 100%; padding: 3rem 1.25rem; }
-.auth-card {
-    max-width: 30rem;
-    margin: 0 auto;
-    padding: 2rem;
-    background: #1c1c1c;
-    border: 1px solid #454545;
-    border-radius: 0.75rem;
-}
-.auth-card h1 { margin: 0; font-size: 1.8rem; line-height: 1.25; }
-.auth-intro { color: #ccc; margin: 0.75rem 0 1.75rem; }
-.auth-card label { display: block; margin: 1.1rem 0 0.4rem; font-weight: 600; }
-.auth-card input {
-    display: block;
-    width: 100%;
-    padding: 0.75rem;
-    color: #eee;
-    background: #121212;
-    border: 1px solid #888;
-    border-radius: 0.4rem;
-    font: inherit;
-}
-.auth-card input[aria-invalid="true"] { border-color: #ffaaaa; }
-.field-help { margin: 0.4rem 0 0; font-size: 0.875rem; color: #c5c5c5; }
-.auth-submit {
-    width: 100%;
-    margin: 1.5rem 0 0.25rem;
-    padding: 0.8rem;
+    background: #dc2626;
+    color: #fff;
     border: 0;
-    border-radius: 0.4rem;
-    color: #111827;
-    background: #a8c8ff;
+    border-radius: 0.375rem;
+    padding: 0.5rem 1rem;
     font: inherit;
-    font-weight: 700;
+    font-weight: 500;
     cursor: pointer;
 }
-.auth-submit:hover { background: #c2d8ff; }
-.auth-submit:disabled { opacity: 0.65; cursor: wait; }
-.auth-message { padding: 0.8rem; margin: 1rem 0; border: 1px solid; border-radius: 0.4rem; }
-.auth-message.error { color: #ffb8b8; background: #351c1c; }
-.auth-message.success { color: #b1efca; background: #173323; }
-.auth-footer { margin: 1.25rem 0 0; color: #ccc; }
-.session-message { max-width: 40rem; margin: 1rem auto; padding: 0 1rem; }
-.account-nav :focus-visible, .auth-shell :focus-visible { outline: 3px solid #a8c8ff; outline-offset: 3px; }
+.account-links button:hover { background: #b91c1c; }
+button:disabled { opacity: 0.65; cursor: wait; }
+input[aria-invalid="true"], select[aria-invalid="true"] { border-color: #dc2626 !important; }
+.session-message { padding: 0.75rem 1rem; margin: 0 0 1.5rem; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 0.375rem; }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+.account-nav :focus-visible { outline-color: #fff; }
 @media (max-width: 480px) {
-    .auth-shell { padding-top: 1.5rem; }
-    .auth-card { padding: 1.5rem; }
     .account-links { gap: 0.75rem; }
 }

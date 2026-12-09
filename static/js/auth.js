@@ -31,6 +31,8 @@
         document.querySelectorAll("[data-signed-out]").forEach(element => { element.hidden = Boolean(user); });
         const accountName = document.getElementById("account-name");
         if (accountName) accountName.textContent = user ? `Signed in as ${user.username}` : "";
+        const brandLink = document.getElementById("brandLink");
+        if (brandLink) brandLink.href = user ? "/dashboard" : "/";
     }
 
     function announceSession(message) {

@@ -1,12 +1,19 @@
-<nav class="account-nav" aria-label="Account navigation">
-    <a class="account-brand" href="/">Calculator</a>
-    <div class="account-links" data-signed-out>
-        <a href="/login">Log in</a>
-        <a href="/register">Create account</a>
-    </div>
-    <div class="account-links" data-signed-in hidden>
-        <a href="/dashboard">My calculations</a>
-        <span id="account-name"></span>
-        <button id="logout" type="button">Log out</button>
-    </div>
-</nav>
+<header class="bg-blue-700 shadow-md">
+    <nav class="account-nav max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" aria-label="Account navigation">
+        <a id="brandLink" class="account-brand flex items-center gap-2" href="/">
+            <svg class="w-8 h-8 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+            </svg>
+            <span>Calculations App</span>
+        </a>
+        <div class="account-links" data-signed-out>
+            <a href="/login">Log in</a>
+            <a href="/register">Create account</a>
+        </div>
+        <div class="account-links" data-signed-in hidden>
+            <a href="/dashboard">My calculations</a>
+            <span id="account-name"></span>
+            <button id="logout" type="button">Log out</button>
+        </div>
+    </nav>
+</header>

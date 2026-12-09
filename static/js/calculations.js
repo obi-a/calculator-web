@@ -1,8 +1,8 @@
 const operations = {
-    add: { label: "Addition", calculate: (a, b) => a + b },
-    subtract: { label: "Subtraction", calculate: (a, b) => a - b },
-    multiply: { label: "Multiplication", calculate: (a, b) => a * b },
-    divide: { label: "Division", calculate: (a, b) => a / b },
+    add: { label: "Addition", symbol: "+", calculate: (a, b) => a + b },
+    subtract: { label: "Subtraction", symbol: "−", calculate: (a, b) => a - b },
+    multiply: { label: "Multiplication", symbol: "×", calculate: (a, b) => a * b },
+    divide: { label: "Division", symbol: "÷", calculate: (a, b) => a / b },
 };
 
 export async function initializeCalculations(workspace, user, request) {
@@ -127,6 +127,7 @@ export async function initializeCalculations(workspace, user, request) {
             form.elements.a.value = calculation.a;
             form.elements.b.value = calculation.b;
             document.getElementById("savedResult").textContent = calculation.result;
+            updatePreview();
         } else {
             const details = document.getElementById("calcDetails");
             details.replaceChildren();
@@ -144,6 +145,8 @@ export async function initializeCalculations(workspace, user, request) {
                 if (label === "Result") description.className = "calculation-result";
                 details.append(term, description);
             }
+            document.getElementById("calculationVisual").textContent =
+                `${calculation.a} ${operations[calculation.type].symbol} ${calculation.b} = ${calculation.result}`;
         }
     }
 
@@ -165,11 +168,14 @@ export async function initializeCalculations(workspace, user, request) {
         }
     }
 
-    function readForm() {
+    function readForm(showErrors = true) {
+        function reject(message, field) {
+            if (showErrors) showError(new Error(message), field);
+            return null;
+        }
         const type = form.elements.type;
         if (!Object.hasOwn(operations, type.value)) {
-            showError(new Error("Choose a valid operation."), type);
-            return null;
+            return reject("Choose a valid operation.", type);
         }
         const payload = { type: type.value, user_id: user.id };
         for (const name of ["a", "b"]) {
@@ -177,25 +183,35 @@ export async function initializeCalculations(workspace, user, request) {
             const value = field.value.trim();
             // Require a complete decimal value rather than accepting a numeric prefix.
             if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value))) {
-                showError(new Error("Enter a finite number in each operand field."), field);
-                return null;
+                return reject("Enter a finite number in each operand field.", field);
             }
             payload[name] = Number(value);
         }
         if (payload.type === "divide" && payload.b === 0) {
-            showError(new Error("Division by zero is not allowed."), form.elements.b);
-            return null;
+            return reject("Division by zero is not allowed.", form.elements.b);
         }
         if (!Number.isFinite(operations[payload.type].calculate(payload.a, payload.b))) {
-            showError(new Error("Calculation result must be finite."), form.elements.a);
-            return null;
+            return reject("Calculation result must be finite.", form.elements.a);
         }
         return payload;
     }
 
+    function updatePreview() {
+        const preview = document.getElementById("previewResult");
+        if (!preview) return;
+        const values = readForm(false);
+        preview.textContent = values
+            ? `${values.a} ${operations[values.type].symbol} ${values.b} = ${operations[values.type].calculate(values.a, values.b)}`
+            : "Enter two valid numbers to preview the result.";
+    }
+
     if (form) {
-        form.addEventListener("input", event => event.target.removeAttribute("aria-invalid"));
-        form.addEventListener("change", event => event.target.removeAttribute("aria-invalid"));
+        function handleInput(event) {
+            event.target.removeAttribute("aria-invalid");
+            updatePreview();
+        }
+        form.addEventListener("input", handleInput);
+        form.addEventListener("change", handleInput);
         form.addEventListener("submit", async event => {
             event.preventDefault();
             const button = form.querySelector("button[type='submit']");
