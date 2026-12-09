@@ -3,18 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Calculator{% endblock %} | Calculator</title>
+    <meta name="description" content="Perform, save, and manage your calculations.">
+    <meta name="theme-color" content="#1d4ed8">
+    <title>{% block title %}Calculations App{% endblock %} | Calculations App</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}">
     {% block head %}{% endblock %}
 </head>
-<body class="auth-page">
+<body class="bg-gray-100 text-gray-800 flex flex-col min-h-screen">
     {% include "account_nav.html" %}
-
-    <main class="auth-shell">
+    <main class="flex-grow w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {% block content %}{% endblock %}
     </main>
-
-
+    <footer class="bg-gray-800 text-gray-300 py-6">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm">
+            <p>Calculations App &middot; Perform, save, and manage your calculations.</p>
+        </div>
+    </footer>
     <script src="{{ url_for('static', path='js/auth.js') }}"></script>
 </body>
 </html>

@@ -1,39 +1,71 @@
 {% extends "calculation_layout.html" %}
-{% block title %}My calculations{% endblock %}
+{% block title %}Dashboard{% endblock %}
 {% block calculation_page %}dashboard{% endblock %}
 {% block calculation_content %}
-<h1>My calculations</h1>
-<p>Create calculations and manage your saved history.</p>
-<section class="calculation-card" aria-labelledby="newCalculationTitle">
-    <h2 id="newCalculationTitle">New calculation</h2>
-    <form id="calculationForm" novalidate>
-        {% include "calculation_fields.html" %}
-        <div class="calculation-actions">
-            <button type="submit">Save calculation</button>
-        </div>
-    </form>
-</section>
-<section class="calculation-card" aria-labelledby="historyTitle">
-    <h2 id="historyTitle">Calculation history</h2>
-    <div class="calculation-table">
-        <table>
-            <caption>Your saved calculations</caption>
-            <thead>
-                <tr>
-                    <th scope="col">Operation</th>
-                    <th scope="col">First number</th>
-                    <th scope="col">Second number</th>
-                    <th scope="col">Result</th>
-                    <th scope="col">Actions</th>
-                </tr>
-            </thead>
-            <tbody id="calculationsTable">
-                <tr><td colspan="5">Loading calculations…</td></tr>
-            </tbody>
-        </table>
+<h1 class="text-3xl font-bold mb-6">My calculations</h1>
+<!-- New Calculation Card -->
+<div
+  class="bg-white shadow-lg rounded-lg mb-6 p-6
+         transition-all duration-300 hover:shadow-xl border border-gray-100"
+>
+  <h2 class="text-xl font-bold mb-4 text-gray-800 flex items-center">
+    <svg class="w-5 h-5 mr-2 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
+    </svg>
+    New Calculation
+  </h2>
+  <form id="calculationForm" novalidate>
+    {% include "calculation_fields.html" %}
+    <div class="pt-2">
+      <button
+        type="submit"
+        class="bg-blue-700 text-white px-6 py-2
+              rounded-md hover:bg-blue-800 transition-colors duration-200
+              focus:outline-none focus:ring-2 focus:ring-offset-2
+              focus:ring-blue-500 font-medium flex items-center"
+      >
+        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+        </svg>
+        Save calculation
+      </button>
     </div>
-    <div class="calculation-actions">
-        <button id="reloadCalculations" type="button">Reload history</button>
-    </div>
-</section>
+  </form>
+</div>
+
+<!-- Calculations History Card -->
+<div
+  class="bg-white shadow-lg rounded-lg p-6 transition-all duration-300
+         hover:shadow-xl border border-gray-100"
+>
+  <h2 class="text-xl font-bold mb-4 text-gray-800 flex items-center">
+    <svg class="w-5 h-5 mr-2 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+    </svg>
+    Calculation History
+  </h2>
+  <div class="overflow-x-auto rounded-lg border border-gray-200">
+    <table class="min-w-full table-auto">
+      <caption class="sr-only">Your saved calculations</caption>
+      <thead class="bg-gray-50">
+        <tr>
+          <th scope="col" class="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Operation</th>
+          <th scope="col" class="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">First number</th>
+          <th scope="col" class="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Second number</th>
+          <th scope="col" class="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Result</th>
+          <th scope="col" class="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Actions</th>
+        </tr>
+      </thead>
+      <tbody
+        id="calculationsTable"
+        class="bg-white divide-y divide-gray-200"
+      >
+        <tr><td colspan="5">Loading calculations…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="calculation-actions">
+    <button id="reloadCalculations" type="button">Reload history</button>
+  </div>
+</div>
 {% endblock %}
