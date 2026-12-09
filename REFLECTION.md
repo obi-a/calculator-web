@@ -1,31 +1,25 @@
 # Reflection
 
-The main integration task was connecting account forms to the existing
-registration and JWT authentication API. Keeping one registration handler and one
-login handler behind both URL patterns preserves validation, password hashing,
-and response behavior. Serving the templates and static assets through FastAPI
-also keeps browser requests on the same origin.
+One of the biggest challenges was making input validation dependable. Values such
+as `12abc` showed why accepting a numeric prefix is not enough. Checking complete
+inputs, division by zero, and non-finite results helped me understand how small
+validation decisions affect both correctness and the user's experience.
 
-The frontend has to follow the API's response shape. Login returns the
-account inside `user`, and errors use `error`. Reading these fields correctly
-lets the page show the signed-in username and useful failure messages. The
-frontend stores the access token and checks it against `/users/me` on page load,
-so a saved token alone does not establish an authenticated session. Invalid or
-expired tokens are cleared, and logout removes the browser's copy.
+Another key experience was separating calculation errors from authentication
+failures. Invalid input should leave the user signed in, while an expired token
+requires login again. Handling these situations separately taught me to think
+carefully about what each error means and how the interface should respond. I
+also learned to handle empty deletion responses explicitly so a successful action
+would not appear to fail.
 
-Password validation required care because bcrypt's limit is measured in UTF-8
-bytes rather than characters. A multibyte password can pass a character-length
-check and still exceed 72 bytes. The browser therefore uses `TextEncoder` for the
-byte limit while retaining the existing six-character minimum and character
-requirements. Login checks presence and byte length without imposing registration
-strength rules on an incorrect password; the server can then return the expected
-401 credential error.
+Writing browser tests changed how I evaluated success. A confirmation message
+alone does not prove that data was saved or that another user's records remain
+protected. I designed tests around reload persistence, account isolation,
+canceled deletion, and recovery from failed requests. Waiting for responses and
+visible changes also helped me avoid fragile timing assumptions.
 
-The test design separates browser validation failures from API failures. Invalid
-form values should show feedback without sending a registration request, while
-duplicate accounts and wrong credentials should display the server's response.
-Positive tests verify persistence, bcrypt hashing, token storage, bearer headers,
-reload behavior, and logout. Unique account data, fresh browser contexts, database
-cleanup, and response-based waits keep the tests independent and avoid fixed
-sleep delays.
-
+Seeing the tests and CI/CD checks pass was an important deployment milestone.
+It reinforced how automated testing and security scanning contribute to release
+confidence. I also learned the value of tagging Docker images with a commit SHA,
+which makes it possible to trace a published version to the code that passed
+verification.
