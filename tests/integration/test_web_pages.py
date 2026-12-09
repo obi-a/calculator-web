@@ -1,6 +1,7 @@
 """Check public HTML and assets without requiring a running database."""
 
 import pytest
+from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from main import app
@@ -20,6 +21,9 @@ def web_client():
     ("/", "Hello World"),
     ("/register", "Create your account"),
     ("/login", "Welcome back"),
+    ("/dashboard", "My calculations"),
+    (f"/dashboard/view/{uuid4()}", "View calculation"),
+    (f"/dashboard/edit/{uuid4()}", "Edit calculation"),
 ])
 def test_public_pages(web_client, path, expected):
     response = web_client.get(path)
@@ -35,6 +39,8 @@ def test_public_pages(web_client, path, expected):
 @pytest.mark.parametrize(("path", "content_type"), [
     ("/static/js/auth.js", "javascript"),
     ("/static/css/auth.css", "text/css"),
+    ("/static/js/calculations.js", "javascript"),
+    ("/static/css/calculations.css", "text/css"),
 ])
 def test_auth_assets(web_client, path, content_type):
     response = web_client.get(path)
@@ -58,3 +64,21 @@ def test_auth_routes_are_documented(web_client):
         assert "422" not in paths[path]["post"]["responses"]
     assert paths["/register"]["post"]["responses"].get("201")
     assert paths["/users/me"]["get"]["security"] == [{"HTTPBearer": []}]
+
+
+@pytest.mark.parametrize("action", ["view", "edit"])
+def test_calculation_pages_validate_identifiers(web_client, action):
+    response = web_client.get(f"/dashboard/{action}/invalid-uuid")
+    assert response.status_code == 400
+    assert "error" in response.json()
+
+
+@pytest.mark.parametrize("path", ["/dashboard", f"/dashboard/view/{uuid4()}", f"/dashboard/edit/{uuid4()}"])
+def test_calculation_pages_do_not_embed_private_records(web_client, path):
+    response = web_client.get(path)
+    assert 'data-calculations-page="' in response.text
+    assert "/static/css/calculations.css" in response.text
+    assert "Loading calculation" in response.text
+    assert '<div data-calculations-page=' in response.text
+    assert ' hidden>' in response.text
+    assert 'class="row-actions"' not in response.text
