@@ -41,3 +41,23 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: #dc2626 
 @media (max-width: 480px) {
     .account-links { gap: 0.75rem; }
 }
+
+/* Shared account pages and the verification state. */
+.account-panel { max-width: 42rem; margin: 0 auto; }
+.account-panel h1 { font-size: 1.9rem; font-weight: 700; margin-bottom: 1rem; }
+.account-panel h2, #verificationNotice h2 { font-size: 1.2rem; font-weight: 700; margin-bottom: .5rem; }
+.account-card { margin: 1.5rem 0; padding: 1.5rem; background: white; border: 1px solid #d1d5db; border-radius: .6rem; }
+.account-panel form { display: grid; gap: .65rem; }
+.account-panel label { font-weight: 600; margin-top: .5rem; }
+.account-panel input { width: 100%; padding: .6rem; border: 1px solid #6b7280; border-radius: .3rem; }
+.account-panel input:focus, .account-panel button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.account-panel [aria-invalid="true"] { border-color: #b91c1c; }
+.account-panel button, #verificationNotice button { padding: .65rem 1rem; border-radius: .3rem; color: white; background: #1d4ed8; font-weight: 600; }
+.account-panel button { margin-top: .5rem; }
+.account-panel button:disabled, #verificationNotice button:disabled { opacity: .6; cursor: wait; }
+.account-help { color: #4b5563; font-size: .9rem; }
+.account-alert { padding: 1rem; margin: 1rem 0; border: 1px solid #93c5fd; border-radius: .4rem; background: #eff6ff; overflow-wrap: anywhere; }
+.account-error { color: #991b1b; background: #fef2f2; border-color: #ef4444; }
+.account-success { color: #166534; background: #f0fdf4; border-color: #22c55e; }
+.account-panel a, #verificationNotice a { text-decoration: underline; color: #1d4ed8; }
+#verificationNotice a { display: inline-block; margin: .75rem; }
