@@ -6,13 +6,20 @@
     <meta name="description" content="Perform, save, and manage your calculations.">
     <meta name="theme-color" content="#1d4ed8">
     <title>{% block title %}Calculations App{% endblock %} | Calculations App</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}">
+    <link rel="stylesheet" href="{{ url_for('assets', path='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('assets', path='css/auth.css') }}">
     {% block head %}{% endblock %}
 </head>
 <body class="bg-gray-100 text-gray-800 flex flex-col min-h-screen">
     {% include "account_nav.html" %}
     <main class="flex-grow w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <p id="globalMessage" class="account-alert" role="status" hidden></p>
+        <section id="verificationNotice" class="account-alert" aria-labelledby="verification-title" hidden>
+            <h2 id="verification-title">Confirm your email to use saved calculations</h2>
+            <p>Check the confirmation sent to <strong id="verificationEmail"></strong>.</p>
+            <button id="resendVerification" type="button">Resend confirmation</button>
+            <a href="/profile">Update your email</a>
+        </section>
         {% block content %}{% endblock %}
     </main>
     <footer class="bg-gray-800 text-gray-300 py-6">
@@ -20,6 +27,6 @@
             <p>Calculations App &middot; Perform, save, and manage your calculations.</p>
         </div>
     </footer>
-    <script src="{{ url_for('static', path='js/auth.js') }}"></script>
+    <script type="module" src="{{ url_for('assets', path='js/auth.js') }}"></script>
 </body>
 </html>

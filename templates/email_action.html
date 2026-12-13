@@ -1,0 +1,22 @@
+{% extends "layout.html" %}
+{% block title %}{{ "Reset password" if action == "reset-password" else "Confirm email" }}{% endblock %}
+{% block content %}
+<div class="account-panel" data-email-action="{{ action }}">
+  <h1>{{ "Reset your password" if action == "reset-password" else "Confirm your new email" if action == "confirm-email-change" else "Confirm your email" }}</h1>
+  {% include "alerts.html" %}
+  <form id="emailActionForm" class="account-card" novalidate>
+    {% if action == "reset-password" %}
+    <label for="reset-new-password">New password</label>
+    <input id="reset-new-password" name="new_password" type="password" autocomplete="new-password" required>
+    <p class="account-help">Use 15–128 characters. Spaces and Unicode are welcome.</p>
+    <label for="reset-confirm-password">Confirm new password</label>
+    <input id="reset-confirm-password" name="confirm_new_password" type="password" autocomplete="new-password" required>
+    {% else %}
+    <p>Confirm this email address for your Calculations App account.</p>
+    {% endif %}
+    <button type="submit">{{ "Reset password" if action == "reset-password" else "Confirm email" }}</button>
+  </form>
+  <p><a href="{{ '/forgot-password' if action == 'reset-password' else '/profile' }}">{{ "Request another reset link" if action == "reset-password" else "Return to profile" }}</a></p>
+  <p><a href="/login">Back to sign in</a></p>
+</div>
+{% endblock %}
