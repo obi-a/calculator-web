@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import Column, Float, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 
-from app.models.user import Base
+from app.database import Base
 from app.operations.factory import get_operation
 
 

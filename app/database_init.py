@@ -1,12 +1,15 @@
-from app.database import engine
-from app.models.user import Base
-from app.models.calculation import Calculation  # Register the table before creating metadata.
+"""Explicit schema initialization through migrations; never runs at web startup."""
 
-def init_db():
-    Base.metadata.create_all(bind=engine)
+from pathlib import Path
 
-def drop_db():
-    Base.metadata.drop_all(bind=engine)
+from alembic import command
+from alembic.config import Config
+
+
+def init_db() -> None:
+    config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+    command.upgrade(config, "head")
+
 
 if __name__ == "__main__":
-    init_db() # pragma: no cover
+    init_db()
