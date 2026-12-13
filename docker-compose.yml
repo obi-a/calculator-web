@@ -1,25 +1,46 @@
+x-app: &app
+  build: .
+  environment: &app-environment
+    PYTHONDONTWRITEBYTECODE: 1
+    PYTHONUNBUFFERED: 1
+    DATABASE_URL: postgresql://postgres:postgres@db:5432/fastapi_db
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env or your environment}
+    APP_ENV: ${APP_ENV:-development}
+    APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8000}
+    SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
+    SMTP_PORT: ${SMTP_PORT:-1025}
+    SMTP_SECURITY: ${SMTP_SECURITY:-none}
+    SMTP_TIMEOUT: ${SMTP_TIMEOUT:-5}
+    RATE_LIMIT_STORAGE_URL: ${RATE_LIMIT_STORAGE_URL:-memory://}
+    AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-5/minute}
+    EMAIL_MINUTE_LIMIT: ${EMAIL_MINUTE_LIMIT:-1/minute}
+    EMAIL_HOUR_LIMIT: ${EMAIL_HOUR_LIMIT:-5/hour}
+    SMTP_USERNAME: ${SMTP_USERNAME:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    MAIL_FROM: ${MAIL_FROM:-noreply@calculator.example}
+
 services:
-  # Service: web
-  web:
-    build: .
-    container_name: fastapi_calculator
-    ports:
-      - "8000:8000"
-    volumes:
-      - .:/app
-    environment:
-      PYTHONDONTWRITEBYTECODE: 1
-      PYTHONUNBUFFERED: 1
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/fastapi_db
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-your-secret-key}
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+  migrate:
+    <<: *app
+    command: alembic upgrade head
     depends_on:
       db:
         condition: service_healthy
-    networks:
-      - app-network
 
-  # Service: db (PostgreSQL)
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+
   db:
     image: postgres:18
     container_name: postgres_db
@@ -28,7 +49,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: fastapi_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -36,32 +57,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - app-network
 
-  # Service: pgadmin
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   pgadmin:
-    image: dpage/pgadmin4  # Updated to a newer version
-    container_name: pgadmin
+    image: dpage/pgadmin4
+    profiles: ["admin"]
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
-      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-local-admin}
     ports:
-      - "5050:80"  # Ensure port 5050 is free or change if necessary
+      - "127.0.0.1:5050:80"
     volumes:
       - pgadmin_data:/var/lib/pgadmin
     depends_on:
       db:
         condition: service_healthy
-    networks:
-      - app-network
 
 volumes:
   postgres_data:
-    driver: local
   pgadmin_data:
-    driver: local
-
-networks:
-  app-network:
-    driver: bridge
