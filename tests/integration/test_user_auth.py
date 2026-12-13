@@ -1,214 +1,689 @@
-# tests/integration/test_user_auth.py
+"""Account lifecycle security against PostgreSQL and the real HTTP routes."""
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import UUID
+
+import bcrypt
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select
+
+from app.auth.security import verify_password
+from app.auth.tokens import digest_token
+from app.config import settings
+from app.errors import AccountError
+from app.models.account_token import AccountToken
 from app.models.user import User
-from app.schemas.user import UserRead
+from app.services.accounts import reset_password
+from tests.conftest import TestingSessionLocal
+from tests.helpers import NEW_PASSWORD, PASSWORD, email_token, register_and_login
 
-def test_user_registration(db_session, fake_user_data):
-    """Test user registration process"""
-    fake_user_data['password'] = "TestPass123"
-    
-    user = User.register(db_session, fake_user_data)
-    db_session.commit()
-    
-    assert user.first_name == fake_user_data['first_name']
-    assert user.last_name == fake_user_data['last_name']
-    assert user.email == fake_user_data['email']
-    assert user.username == fake_user_data['username']
-    assert user.is_active is True
-    assert user.is_verified is False
-    assert user.verify_password("TestPass123") is True
-    stored_hash = db_session.execute(
-        text("SELECT password_hash FROM users WHERE id = :id"), {"id": user.id}
-    ).scalar_one()
-    assert stored_hash == user.password_hash
-    assert stored_hash != fake_user_data["password"]
-    assert user.created_at is not None
+BROWSER_HEADERS = {"Origin": "http://testserver", "X-CSRF-Protection": "1"}
+DATA = {"username": "alice", "email": "alice@example.com", "password": PASSWORD}
 
 
-def test_user_registration_with_only_required_fields(db_session):
-    user = User.register(db_session, {
-        "username": "minimaluser",
-        "email": "minimal@example.com",
-        "password": "TestPass123",
-    })
-    db_session.commit()
-    db_session.refresh(user)
-    assert user.first_name is None
-    assert user.last_name is None
-    assert user.created_at is not None
-    assert user.verify_password("TestPass123")
-    response = UserRead.model_validate(user).model_dump()
-    assert response["username"] == "minimaluser"
-    assert "password" not in response
-    assert "password_hash" not in response
+def browser_account(client):
+    response = client.post("/register", json=DATA, headers=BROWSER_HEADERS)
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
-@pytest.mark.parametrize("email", ["invalid-email", "missing-domain@"])
-def test_registration_rejects_invalid_emails(db_session, email):
-    with pytest.raises(ValueError, match="email"):
-        User.register(db_session, {
-            "username": "invalidemail",
-            "email": email,
-            "password": "TestPass123",
-        })
-    assert db_session.query(User).count() == 0
-
-def test_duplicate_user_registration(db_session):
-    """Test registration with duplicate email/username"""
-    # First user data
-    user1_data = {
-        "first_name": "Test",
-        "last_name": "User1",
-        "email": "unique.test@example.com",
-        "username": "uniqueuser1",
-        "password": "TestPass123"
-    }
-    
-    # Second user data with same email
-    user2_data = {
-        "first_name": "Test",
-        "last_name": "User2",
-        "email": "unique.test@example.com",  # Same email
-        "username": "uniqueuser2",
-        "password": "TestPass123"
-    }
-    
-    # Register first user
-    first_user = User.register(db_session, user1_data)
-    db_session.commit()
-    db_session.refresh(first_user)
-    
-    # Try to register second user with same email
-    with pytest.raises(ValueError, match="Username or email already exists"):
-        User.register(db_session, user2_data)
-
-def test_user_authentication(db_session, fake_user_data):
-    """Test user authentication and token generation"""
-    # Use fake_user_data from fixture
-    fake_user_data['password'] = "TestPass123"
-    user = User.register(db_session, fake_user_data)
-    db_session.commit()
-    
-    # Test successful authentication
-    auth_result = User.authenticate(
-        db_session,
-        fake_user_data['username'],
-        "TestPass123"
+def test_browser_registration_cookie_and_confirmation_gate(api_client, db_session):
+    user = browser_account(api_client)
+    assert not user["is_verified"]
+    assert "access_token" not in user and "password_hash" not in user
+    cookie = api_client.cookies.get("access_token")
+    assert cookie
+    response = api_client.get("/users/me")
+    assert response.json()["id"] == user["id"]
+    assert api_client.get("/dashboard").status_code == 200
+    assert api_client.get("/calculations").status_code == 403
+    raw = email_token(api_client.outbox[-1])
+    stored = db_session.scalar(select(AccountToken))
+    assert stored.digest == digest_token(raw) and stored.digest != raw
+    assert (
+        api_client.post(
+            "/users/verify-email", json={"token": raw}, headers=BROWSER_HEADERS
+        ).status_code
+        == 204
     )
-    
-    assert auth_result is not None
-    assert "access_token" in auth_result
-    assert "token_type" in auth_result
-    assert auth_result["token_type"] == "bearer"
-    assert "user" in auth_result
-
-def test_user_last_login_update(db_session, fake_user_data):
-    """Test that last_login is updated on authentication"""
-    fake_user_data['password'] = "TestPass123"
-    user = User.register(db_session, fake_user_data)
-    db_session.commit()
-    
-    # Authenticate and check last_login
-    assert user.last_login is None
-    auth_result = User.authenticate(db_session, fake_user_data['username'], "TestPass123")
-    db_session.refresh(user)
-    assert user.last_login is not None
-
-@pytest.mark.parametrize("field", ["email", "username"])
-def test_unique_email_username(db_session, field):
-    """Test uniqueness constraints for email and username"""
-    # Create first user with specific test data
-    user1_data = {
-        "first_name": "Test",
-        "last_name": "User1",
-        "email": "unique_test@example.com",
-        "username": "uniqueuser",
-        "password": "TestPass123"
-    }
-    
-    # Register and commit first user
-    User.register(db_session, user1_data)
-    db_session.commit()
-    
-    # Try to create a user with the same unique field.
-    user2_data = {
-        "first_name": "Test",
-        "last_name": "User2",
-        "email": "different@example.com",
-        "username": "differentuser",
-        "password": "TestPass123"
-    }
-    user2_data[field] = user1_data[field]
-    
-    with pytest.raises(ValueError, match="Username or email already exists"):
-        User.register(db_session, user2_data)
-
-def test_short_password_registration(db_session):
-    """Test that registration fails with a short password"""
-    # Prepare test data with a 5-character password
-    test_data = {
-        "first_name": "Password",
-        "last_name": "Test",
-        "email": "short.pass@example.com",
-        "username": "shortpass",
-        "password": "Shor1"  # 5 characters, should fail
-    }
-    
-    # Attempt registration with short password
-    with pytest.raises(ValueError, match="at least 6 characters"):
-        User.register(db_session, test_data)
-
-def test_invalid_token():
-    """Test that invalid tokens are rejected"""
-    invalid_token = "invalid.token.string"
-    result = User.verify_token(invalid_token)
-    assert result is None
-
-def test_token_creation_and_verification(db_session, fake_user_data):
-    """Test token creation and verification"""
-    fake_user_data['password'] = "TestPass123"
-    user = User.register(db_session, fake_user_data)
-    db_session.commit()
-    
-    # Create token
-    token = User.create_access_token({"sub": str(user.id)})
-    
-    # Verify token
-    decoded_user_id = User.verify_token(token)
-    assert decoded_user_id == user.id
-
-def test_authenticate_with_email(db_session, fake_user_data):
-    """Test authentication using email instead of username"""
-    fake_user_data['password'] = "TestPass123"
-    user = User.register(db_session, fake_user_data)
-    db_session.commit()
-    
-    # Test authentication with email
-    auth_result = User.authenticate(
-        db_session,
-        fake_user_data['email'],  # Using email instead of username
-        "TestPass123"
+    assert api_client.get("/calculations").json() == []
+    assert (
+        api_client.post(
+            "/users/verify-email", json={"token": raw}, headers=BROWSER_HEADERS
+        ).status_code
+        == 400
     )
-    
-    assert auth_result is not None
-    assert "access_token" in auth_result
+    saved = db_session.get(User, UUID(user["id"]))
+    assert saved.password_hash.startswith("$argon2id$")
+    assert verify_password(PASSWORD, saved.password_hash)
 
-def test_user_model_representation(test_user):
-    """Test the string representation of User model"""
-    expected = f"<User(name={test_user.first_name} {test_user.last_name}, email={test_user.email})>"
-    assert str(test_user) == expected
 
-def test_missing_password_registration(db_session):
-    """Test that registration fails when no password is provided."""
-    test_data = {
-        "first_name": "NoPassword",
-        "last_name": "Test",
-        "email": "no.password@example.com",
-        "username": "nopassworduser",
-        # Password is missing
+def test_cookie_attributes_and_production_configuration(api_client, monkeypatch):
+    response = api_client.post("/register", json=DATA, headers=BROWSER_HEADERS)
+    cookie = response.headers["set-cookie"].lower()
+    assert (
+        "httponly" in cookie and "samesite=lax" in cookie and "max-age=1800" in cookie
+    )
+    assert "domain=" not in cookie and "path=/" in cookie
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, JWT_SECRET_KEY="short")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, APP_ENV="production")
+    secure = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        APP_ORIGIN="https://calculator.example",
+        SESSION_COOKIE_SECURE=True,
+        SMTP_SECURITY="starttls",
+    )
+    assert secure.SESSION_COOKIE_SECURE
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Origin": "http://evil.example", "X-CSRF-Protection": "1"},
+        {"Origin": "http://testserver"},
+        {"Origin": "null", "X-CSRF-Protection": "1"},
+    ],
+)
+def test_browser_auth_requires_csrf_protection(api_client, headers):
+    assert api_client.post("/register", json=DATA, headers=headers).status_code == 403
+    assert not api_client.outbox
+
+
+def test_cookie_profile_writes_require_csrf(api_client):
+    browser_account(api_client)
+    assert (
+        api_client.patch("/users/me", json={"first_name": "Changed"}).status_code == 403
+    )
+    assert api_client.post("/logout").status_code == 403
+
+
+def test_logout_clears_cookie_and_protected_pages_redirect(api_client):
+    assert api_client.get("/profile", follow_redirects=False).status_code == 303
+    browser_account(api_client)
+    assert (
+        api_client.get("/login", follow_redirects=False).headers["location"]
+        == "/dashboard"
+    )
+    response = api_client.post("/logout", headers=BROWSER_HEADERS)
+    assert response.status_code == 204
+    assert api_client.cookies.get("access_token") is None
+    assert api_client.get("/users/me").status_code == 401
+
+
+@pytest.mark.parametrize("field", ["username", "email"])
+def test_duplicate_registration_rollback(api_client, db_session, field):
+    api_client.post("/users/register", json=DATA)
+    duplicate = {
+        **DATA,
+        "username": "bob",
+        "email": "bob@example.com",
+        field: DATA[field],
     }
-    
-    with pytest.raises(ValueError, match="Field required"):
-        User.register(db_session, test_data)
+    assert api_client.post("/users/register", json=duplicate).status_code == 400
+    assert db_session.query(User).count() == 1
+    assert (
+        api_client.post(
+            "/users/register",
+            json={**DATA, "username": "bob", "email": "bob@example.com"},
+        ).status_code
+        == 201
+    )
+
+
+@pytest.mark.parametrize("password", ["x" * 15, "x" * 128, "é" * 100])
+def test_password_boundaries_and_no_truncation(api_client, password):
+    assert (
+        api_client.post(
+            "/users/register", json={**DATA, "password": password}
+        ).status_code
+        == 201
+    )
+    assert (
+        api_client.post(
+            "/users/login", json={"username": DATA["email"], "password": password}
+        ).status_code
+        == 200
+    )
+    suffix = api_client.post(
+        "/users/login", json={"username": DATA["email"], "password": password + "!"}
+    )
+    assert suffix.status_code in {400, 401}
+
+
+def test_profile_updates_persist_and_sensitive_fields_need_password(
+    api_client, authenticated, db_session
+):
+    user, headers = authenticated
+    assert (
+        api_client.patch(
+            "/users/me", json={"username": "updated"}, headers=headers
+        ).status_code
+        == 400
+    )
+    response = api_client.patch(
+        "/users/me",
+        json={
+            "username": "updated",
+            "first_name": " Alice ",
+            "last_name": None,
+            "current_password": PASSWORD,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["username"] == "updated"
+    db_session.expire_all()
+    stored = db_session.get(User, UUID(user["id"]))
+    assert stored.first_name == "Alice" and stored.last_name is None
+    assert (
+        api_client.post(
+            "/users/login", json={"username": "updated", "password": PASSWORD}
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"password_hash": "injected"},
+        {"is_verified": True},
+        {"id": "other"},
+        {"token_version": 0},
+        {"is_active": False},
+    ],
+)
+def test_profile_prevents_mass_assignment(api_client, authenticated, payload):
+    _, headers = authenticated
+    assert (
+        api_client.patch("/users/me", json=payload, headers=headers).status_code == 400
+    )
+
+
+def test_email_change_keeps_old_address_until_confirmed_and_revokes_sessions(
+    api_client, authenticated, db_session
+):
+    user, headers = authenticated
+    original = user["email"]
+    response = api_client.patch(
+        "/users/me",
+        json={"email": "new@example.com", "current_password": PASSWORD},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["email"] == original
+    assert response.json()["pending_email"] == "new@example.com"
+    message = next(
+        mail for mail in reversed(api_client.outbox) if mail["To"] == "new@example.com"
+    )
+    raw = email_token(message)
+    # Email-change tokens cannot be used as password-reset or signup-confirmation tokens.
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": NEW_PASSWORD}
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post("/users/verify-email", json={"token": raw}).status_code == 400
+    )
+    assert (
+        api_client.post("/users/confirm-email-change", json={"token": raw}).status_code
+        == 204
+    )
+    assert api_client.get("/users/me", headers=headers).status_code == 401
+    assert (
+        api_client.post(
+            "/users/login", json={"username": original, "password": PASSWORD}
+        ).status_code
+        == 401
+    )
+    assert (
+        api_client.post(
+            "/users/login", json={"username": "new@example.com", "password": PASSWORD}
+        ).status_code
+        == 200
+    )
+    db_session.expire_all()
+    assert db_session.get(User, UUID(user["id"])).pending_email is None
+
+
+def test_email_change_conflict_rolls_back(api_client, authenticated, db_session):
+    _, headers = authenticated
+    response = api_client.patch(
+        "/users/me",
+        json={"email": "pending@example.com", "current_password": PASSWORD},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    raw = email_token(api_client.outbox[-2])
+    api_client.post(
+        "/users/register",
+        json={**DATA, "username": "other", "email": "pending@example.com"},
+    )
+    assert (
+        api_client.post("/users/confirm-email-change", json={"token": raw}).status_code
+        == 400
+    )
+    assert (
+        api_client.get("/users/me", headers=headers).json()["pending_email"]
+        == "pending@example.com"
+    )
+
+
+def test_password_change_invalidates_all_sessions_and_pending_links(
+    api_client, authenticated, db_session
+):
+    user, headers = authenticated
+    second = api_client.post(
+        "/users/login", json={"username": user["username"], "password": PASSWORD}
+    ).json()
+    api_client.post("/users/forgot-password", json={"email": user["email"]})
+    raw = email_token(api_client.outbox[-1])
+    old_hash = db_session.get(User, UUID(user["id"])).password_hash
+    rejected = api_client.post(
+        "/users/me/password",
+        json={"current_password": "wrong", "new_password": NEW_PASSWORD},
+        headers=headers,
+    )
+    assert rejected.status_code == 400
+    assert api_client.get("/users/me", headers=headers).status_code == 200
+    assert db_session.get(User, UUID(user["id"])).password_hash == old_hash
+    assert (
+        api_client.post(
+            "/users/me/password",
+            json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+            headers=headers,
+        ).status_code
+        == 204
+    )
+    for token in [headers["Authorization"].split()[1], second["access_token"]]:
+        assert (
+            api_client.get(
+                "/users/me", headers={"Authorization": f"Bearer {token}"}
+            ).status_code
+            == 401
+        )
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": PASSWORD}
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/users/login", json={"username": user["username"], "password": PASSWORD}
+        ).status_code
+        == 401
+    )
+    assert (
+        api_client.post(
+            "/users/login",
+            json={"username": user["username"], "password": NEW_PASSWORD},
+        ).status_code
+        == 200
+    )
+
+
+def test_forgot_password_does_not_disclose_accounts(api_client):
+    api_client.post("/users/register", json=DATA)
+    known = api_client.post("/users/forgot-password", json={"email": DATA["email"]})
+    count = len(api_client.outbox)
+    unknown = api_client.post(
+        "/users/forgot-password", json={"email": "unknown@example.com"}
+    )
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json()
+    assert len(api_client.outbox) == count
+
+
+def test_recovery_of_unverified_account_cleans_pending_state(api_client, db_session):
+    user = api_client.post("/users/register", json=DATA).json()
+    login = api_client.post(
+        "/users/login", json={"username": DATA["username"], "password": PASSWORD}
+    ).json()
+    headers = {"Authorization": f"Bearer {login['access_token']}"}
+    api_client.patch(
+        "/users/me",
+        json={"email": "pending@example.com", "current_password": PASSWORD},
+        headers=headers,
+    )
+    api_client.post("/users/forgot-password", json={"email": DATA["email"]})
+    raw = email_token(api_client.outbox[-1])
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": NEW_PASSWORD}
+        ).status_code
+        == 204
+    )
+    assert api_client.get("/users/me", headers=headers).status_code == 401
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": PASSWORD}
+        ).status_code
+        == 400
+    )
+    db_session.expire_all()
+    saved = db_session.get(User, UUID(user["id"]))
+    assert (
+        saved.is_verified and saved.pending_email is None and saved.token_version == 1
+    )
+    assert db_session.query(AccountToken).count() == 0
+
+
+@pytest.mark.parametrize("kind", ["expired", "replaced", "wrong-purpose"])
+def test_rejected_recovery_links_preserve_password(api_client, db_session, kind):
+    api_client.post("/users/register", json=DATA)
+    verification = email_token(api_client.outbox[-1])
+    api_client.post("/users/forgot-password", json={"email": DATA["email"]})
+    raw = email_token(api_client.outbox[-1])
+    if kind == "expired":
+        db_session.get(AccountToken, digest_token(raw)).expires_at = datetime.now(
+            UTC
+        ) - timedelta(seconds=1)
+        db_session.commit()
+    elif kind == "replaced":
+        api_client.post("/users/forgot-password", json={"email": DATA["email"]})
+    else:
+        raw = verification
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": NEW_PASSWORD}
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/users/login", json={"username": DATA["username"], "password": PASSWORD}
+        ).status_code
+        == 200
+    )
+
+
+def test_concurrent_recovery_has_exactly_one_winner(api_client, db_session):
+    api_client.post("/users/register", json=DATA)
+    api_client.post("/users/forgot-password", json={"email": DATA["email"]})
+    raw = email_token(api_client.outbox[-1])
+    barrier = Barrier(2)
+
+    def redeem():
+        with TestingSessionLocal() as db:
+            barrier.wait(timeout=5)
+            try:
+                reset_password(db, raw, NEW_PASSWORD)
+                return True
+            except AccountError:
+                return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: redeem(), range(2)))
+    assert sorted(outcomes) == [False, True]
+
+
+def test_bcrypt_login_upgrades_hash(api_client, db_session):
+    user = User(
+        username="legacy",
+        email="legacy@example.com",
+        password_hash=bcrypt.hashpw(b"Legacy123", bcrypt.gensalt()).decode(),
+        is_active=True,
+        is_verified=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    assert (
+        api_client.post(
+            "/users/login", json={"username": "legacy", "password": "Legacy123"}
+        ).status_code
+        == 200
+    )
+    db_session.refresh(user)
+    assert user.password_hash.startswith("$argon2id$")
+
+
+def test_throttling_is_independent_of_account_existence(api_client, monkeypatch):
+    from limits.storage import MemoryStorage
+    from limits.strategies import MovingWindowRateLimiter
+
+    from app.auth import throttle
+
+    monkeypatch.setattr(throttle, "limiter", MovingWindowRateLimiter(MemoryStorage()))
+    monkeypatch.setattr(settings, "AUTH_RATE_LIMIT", "1/minute")
+    assert (
+        api_client.post(
+            "/users/forgot-password", json={"email": "unknown@example.com"}
+        ).status_code
+        == 202
+    )
+    limited = api_client.post(
+        "/users/forgot-password", json={"email": "another@example.com"}
+    )
+    assert limited.status_code == 429 and int(limited.headers["retry-after"]) > 0
+
+
+def test_email_limits_suppress_known_and_unknown_accounts_identically(
+    api_client, monkeypatch
+):
+    from limits.storage import MemoryStorage
+    from limits.strategies import MovingWindowRateLimiter
+
+    from app.auth import throttle
+
+    monkeypatch.setattr(throttle, "limiter", MovingWindowRateLimiter(MemoryStorage()))
+    monkeypatch.setattr(settings, "EMAIL_MINUTE_LIMIT", "1/minute")
+    api_client.post("/users/register", json=DATA)
+    count = len(api_client.outbox)
+    assert (
+        api_client.post(
+            "/users/forgot-password", json={"email": DATA["email"]}
+        ).status_code
+        == 202
+    )
+    assert len(api_client.outbox) == count
+    assert (
+        api_client.post(
+            "/users/forgot-password", json={"email": "unknown@example.com"}
+        ).status_code
+        == 202
+    )
+    assert (
+        api_client.post(
+            "/users/forgot-password", json={"email": "unknown@example.com"}
+        ).status_code
+        == 202
+    )
+    assert len(api_client.outbox) == count
+
+
+def test_reset_preserves_other_accounts_and_owned_records(api_client, db_session):
+    first, first_headers = register_and_login(api_client, "first")
+    second, second_headers = register_and_login(api_client, "second")
+    calculation = api_client.post(
+        "/calculations",
+        json={"a": 10, "b": 2, "type": "add", "user_id": first["id"]},
+        headers=first_headers,
+    ).json()
+    api_client.post("/users/forgot-password", json={"email": first["email"]})
+    raw = email_token(api_client.outbox[-1])
+    assert (
+        api_client.post(
+            "/users/reset-password", json={"token": raw, "new_password": NEW_PASSWORD}
+        ).status_code
+        == 204
+    )
+    assert api_client.get("/users/me", headers=first_headers).status_code == 401
+    assert api_client.get("/users/me", headers=second_headers).status_code == 200
+    login = api_client.post(
+        "/users/login", json={"username": first["username"], "password": NEW_PASSWORD}
+    ).json()
+    response = api_client.get(
+        f"/calculations/{calculation['id']}",
+        headers={"Authorization": f"Bearer {login['access_token']}"},
+    )
+    assert response.status_code == 200 and response.json()["result"] == 12
+
+
+def test_resend_confirmation_replaces_old_link(api_client):
+    browser_account(api_client)
+    first = email_token(api_client.outbox[-1])
+    assert (
+        api_client.post(
+            "/users/me/verification", json={}, headers=BROWSER_HEADERS
+        ).status_code
+        == 202
+    )
+    second = email_token(api_client.outbox[-1])
+    assert first != second
+    assert (
+        api_client.post(
+            "/users/verify-email", json={"token": first}, headers=BROWSER_HEADERS
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/users/verify-email", json={"token": second}, headers=BROWSER_HEADERS
+        ).status_code
+        == 204
+    )
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("GET", "/calculations"),
+        ("GET", "/calculations/{id}"),
+        ("POST", "/calculations"),
+        ("PUT", "/calculations/{id}"),
+        ("DELETE", "/calculations/{id}"),
+    ],
+)
+def test_unverified_account_cannot_access_any_saved_calculation_route(
+    api_client, method, path
+):
+    response = api_client.post("/users/register", json=DATA)
+    token = api_client.post(
+        "/users/login", json={"username": DATA["username"], "password": PASSWORD}
+    ).json()["access_token"]
+    path = path.replace("{id}", response.json()["id"])
+    options = {"headers": {"Authorization": f"Bearer {token}"}}
+    if method in {"POST", "PUT"}:
+        options["json"] = {
+            "a": 1,
+            "b": 2,
+            "type": "add",
+            "user_id": response.json()["id"],
+        }
+    assert api_client.request(method, path, **options).status_code == 403
+
+
+def test_email_login_normalizes_domain_like_registration(api_client):
+    assert (
+        api_client.post(
+            "/users/register", json={**DATA, "email": "alice@EXAMPLE.COM"}
+        ).status_code
+        == 201
+    )
+    assert (
+        api_client.post(
+            "/users/login", json={"username": "alice@EXAMPLE.COM", "password": PASSWORD}
+        ).status_code
+        == 200
+    )
+
+
+def test_confirmation_cooldown_is_explicit_and_preserves_original_link(
+    api_client, monkeypatch
+):
+    from limits.storage import MemoryStorage
+    from limits.strategies import MovingWindowRateLimiter
+
+    from app.auth import throttle
+
+    monkeypatch.setattr(throttle, "limiter", MovingWindowRateLimiter(MemoryStorage()))
+    monkeypatch.setattr(settings, "EMAIL_MINUTE_LIMIT", "1/minute")
+    browser_account(api_client)
+    original = email_token(api_client.outbox[-1])
+    count = len(api_client.outbox)
+    response = api_client.post(
+        "/users/me/verification", json={}, headers=BROWSER_HEADERS
+    )
+    assert response.status_code == 429
+    assert 1 <= int(response.headers["retry-after"]) <= 60
+    assert "wait" in response.json()["error"]
+    assert len(api_client.outbox) == count
+    assert (
+        api_client.post(
+            "/users/verify-email", json={"token": original}, headers=BROWSER_HEADERS
+        ).status_code
+        == 204
+    )
+
+
+def test_confirmed_account_reports_status_without_consuming_email_quota(
+    api_client, authenticated, monkeypatch
+):
+    from app.routes import accounts
+
+    user, headers = authenticated
+
+    def unexpected(_):
+        raise AssertionError(
+            "An already confirmed account must not reserve another email"
+        )
+
+    monkeypatch.setattr(accounts, "require_email_allowed", unexpected)
+    count = len(api_client.outbox)
+    response = api_client.post("/users/me/verification", json={}, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["email_queued"] is False
+    assert response.json()["user"]["is_verified"] is True
+    assert response.json()["retry_after"] == 0
+    assert "already confirmed" in response.json()["message"]
+    assert len(api_client.outbox) == count
+
+
+def test_confirmation_hourly_limit_reports_actual_wait(api_client, monkeypatch):
+    from limits.storage import MemoryStorage
+    from limits.strategies import MovingWindowRateLimiter
+
+    from app.auth import throttle
+
+    monkeypatch.setattr(throttle, "limiter", MovingWindowRateLimiter(MemoryStorage()))
+    monkeypatch.setattr(settings, "EMAIL_HOUR_LIMIT", "2/hour")
+    browser_account(api_client)
+    queued = api_client.post("/users/me/verification", json={}, headers=BROWSER_HEADERS)
+    assert queued.status_code == 202 and queued.json()["email_queued"] is True
+    assert 60 < queued.json()["retry_after"] <= 3600
+    assert int(queued.headers["retry-after"]) == queued.json()["retry_after"]
+    blocked = api_client.post(
+        "/users/me/verification", json={}, headers=BROWSER_HEADERS
+    )
+    assert blocked.status_code == 429
+    assert 60 < int(blocked.headers["retry-after"]) <= 3600
+    assert len(api_client.outbox) == 2
+
+
+def test_confirmed_account_can_resend_pending_email_change(api_client, authenticated):
+    _, headers = authenticated
+    api_client.patch(
+        "/users/me",
+        json={"email": "pending@example.com", "current_password": PASSWORD},
+        headers=headers,
+    )
+    count = len(api_client.outbox)
+    response = api_client.post("/users/me/verification", json={}, headers=headers)
+    assert response.status_code == 202
+    assert response.json()["email_queued"] is True
+    assert response.json()["user"]["pending_email"] == "pending@example.com"
+    assert len(api_client.outbox) == count + 1
+    assert api_client.outbox[-1]["To"] == "pending@example.com"

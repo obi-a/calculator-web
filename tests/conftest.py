@@ -1,239 +1,194 @@
-# tests/conftest.py
+"""Shared fixtures always target a dedicated test database, never application data."""
 
-import subprocess
+import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
-import logging
-from typing import Generator, Dict, List
 from contextlib import contextmanager
+
+os.environ.setdefault(
+    "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/fastapi_test_db"
+)
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-signing-secret-at-least-32-bytes")
+os.environ.setdefault("APP_ORIGIN", "http://testserver")
+os.environ.setdefault("AUTH_RATE_LIMIT", "100000/minute")
+os.environ.setdefault("EMAIL_MINUTE_LIMIT", "100000/minute")
+os.environ.setdefault("EMAIL_HOUR_LIMIT", "100000/hour")
 
 import pytest
 import requests
+from alembic import command
+from alembic.config import Config
 from faker import Faker
-from playwright.sync_api import sync_playwright, Browser
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import SQLAlchemyError
+from playwright.sync_api import sync_playwright
+from sqlalchemy.engine import make_url
 
-from app.database import get_engine, get_sessionmaker
-from app.models.user import Base, User
+from app.auth.security import hash_password
 from app.config import settings
-from app.database_init import init_db, drop_db
+from app.database import Base, get_engine, get_sessionmaker
+from app.models.user import User
 
-# ======================================================================================
-# Logging Configuration
-# ======================================================================================
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-# ======================================================================================
-# Database Configuration
-# ======================================================================================
 fake = Faker()
 Faker.seed(12345)
+test_engine = get_engine(settings.DATABASE_URL)
+TestingSessionLocal = get_sessionmaker(test_engine)
 
-# Create an engine and sessionmaker based on DATABASE_URL using factory functions
-test_engine = get_engine(database_url=settings.DATABASE_URL)
-TestingSessionLocal = get_sessionmaker(engine=test_engine)
 
-# ======================================================================================
-# Helper Functions
-# ======================================================================================
-def create_fake_user() -> Dict[str, str]:
-    """
-    Generate a dictionary of fake user data for testing.
+def assert_test_database(url: str) -> None:
+    if make_url(url).database != "fastapi_test_db":
+        raise RuntimeError(
+            "Tests may only reset the dedicated fastapi_test_db database"
+        )
 
-    Returns:
-        A dict containing user fields with fake data.
-    """
+
+def create_fake_user():
     return {
         "first_name": fake.first_name(),
         "last_name": fake.last_name(),
-        "email": fake.unique.email(),  # Ensure uniqueness where necessary
+        "email": fake.unique.email(),
         "username": fake.unique.user_name(),
-        "password": fake.password(length=12)
+        "password": fake.password(length=24),
     }
 
-def create_user_model(user_data: Dict[str, str]) -> User:
-    """Build a user with a password hash for persistence tests."""
-    attributes = user_data.copy()
+
+def create_user_model(data):
+    attributes = data.copy()
     password = attributes.pop("password")
-    return User(**attributes, password_hash=User.hash_password(password))
+    return User(**attributes, password_hash=hash_password(password))
+
 
 @contextmanager
 def managed_db_session():
-    """
-    Context manager for safe database session handling.
-    Automatically handles rollback and cleanup.
-
-    Example:
-        with managed_db_session() as session:
-            user = session.query(User).first()
-    """
-    session = TestingSessionLocal()
-    try:
-        yield session
-    except SQLAlchemyError as e:
-        logger.error(f"Database error: {str(e)}")
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
-# ======================================================================================
-# Server Startup / Healthcheck
-# ======================================================================================
-def wait_for_server(url: str, process, timeout: int = 30) -> bool:
-    """
-    Wait for server to be ready, raising an error if it never becomes available.
-    """
-    start_time = time.time()
-    while (time.time() - start_time) < timeout:
-        if process.poll() is not None:
-            return False
+    with TestingSessionLocal() as session:
         try:
-            response = requests.get(url, timeout=1)
-            if response.status_code == 200:
-                return True
-        except requests.exceptions.RequestException:
-            pass
-        time.sleep(1)
-    return False
+            yield session
+        except Exception:
+            session.rollback()
+            raise
 
-class ServerStartupError(Exception):
-    """Raised when the test server fails to start properly"""
-    pass
 
-# ======================================================================================
-# Primary Database Fixtures
-# ======================================================================================
 @pytest.fixture(scope="session")
-def setup_test_database(request):
-    """
-    Initialize the test database once per session:
-    - Drop all existing tables to ensure a clean state.
-    - Create all tables based on the current models.
-    - Optionally initialize the database with seed data.
-    After tests, drop all tables unless --preserve-db is set.
-    """
-    logger.info("Setting up test database...")
+def setup_test_database():
+    assert_test_database(settings.DATABASE_URL)
+    command.upgrade(Config("alembic.ini"), "head")
+    yield
+    test_engine.dispose()
 
-    # Drop all tables to ensure a clean slate
-    Base.metadata.drop_all(bind=test_engine)
-    logger.info("Dropped all existing tables.")
-
-    # Create all tables
-    Base.metadata.create_all(bind=test_engine)
-    logger.info("Created all tables based on models.")
-
-    # Initialize the database (e.g., run migrations or seed data)
-    init_db()
-    logger.info("Initialized the test database with initial data.")
-
-    yield  # All tests run here
-
-    preserve_db = request.config.getoption("--preserve-db")
-    if preserve_db:
-        logger.info("Skipping drop_db due to --preserve-db flag.")
-    else:
-        logger.info("Cleaning up test database...")
-        drop_db()
-        logger.info("Dropped test database tables.")
 
 @pytest.fixture
-def db_session(request, setup_test_database) -> Generator[Session, None, None]:
-    """
-    Provide a test-scoped database session.
-    By default, truncates all tables after each test to ensure isolation,
-    unless --preserve-db is passed.
-    """
-    session = TestingSessionLocal()
-    try:
-        yield session
-    finally:
+def db_session(request, setup_test_database):
+    with TestingSessionLocal() as session:
+        # Every test starts clean, including after an interrupted previous run.
+        for table in reversed(Base.metadata.sorted_tables):
+            session.execute(table.delete())
+        session.commit()
         try:
+            yield session
+        finally:
             session.rollback()
             if not request.config.getoption("--preserve-db"):
                 for table in reversed(Base.metadata.sorted_tables):
                     session.execute(table.delete())
                 session.commit()
-        finally:
-            session.close()
 
-# ======================================================================================
-# Test Data Fixtures
-# ======================================================================================
+
 @pytest.fixture
-def fake_user_data() -> Dict[str, str]:
-    """Provide a dictionary of fake user data."""
+def fake_user_data():
     return create_fake_user()
 
+
 @pytest.fixture
-def test_user(db_session: Session) -> User:
-    """
-    Create and return a single test user.
-    """
-    user_data = create_fake_user()
-    user = create_user_model(user_data)
+def test_user(db_session):
+    user = create_user_model(create_fake_user())
     db_session.add(user)
     db_session.commit()
-    db_session.refresh(user)
-    logger.info(f"Created test user with ID: {user.id}")
     return user
 
+
 @pytest.fixture
-def seed_users(db_session: Session, request) -> List[User]:
-    """
-    Create multiple test users in the database.
-
-    Usage:
-        @pytest.mark.parametrize("seed_users", [10], indirect=True)
-        def test_many_users(seed_users):
-            # test logic
-    """
-    try:
-        num_users = request.param
-    except AttributeError:
-        num_users = 5
-
-    users = []
-    for _ in range(num_users):
-        user_data = create_fake_user()
-        user = create_user_model(user_data)
-        users.append(user)
-        db_session.add(user)
-
+def seed_users(db_session, request):
+    users = [
+        create_user_model(create_fake_user())
+        for _ in range(getattr(request, "param", 5))
+    ]
+    db_session.add_all(users)
     db_session.commit()
-    logger.info(f"Seeded {len(users)} users into the test database.")
     return users
 
-# ======================================================================================
-# FastAPI Server Fixture (Optional)
-# ======================================================================================
+
+@pytest.fixture
+def api_client(db_session, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_db
+    from app.routes import accounts
+    from main import app
+
+    messages = []
+    monkeypatch.setattr(accounts, "send_email", messages.append)
+    app.dependency_overrides[get_db] = lambda: db_session
+    try:
+        with TestClient(app) as client:
+            client.outbox = messages
+            yield client
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def authenticated(api_client):
+    from tests.helpers import register_and_login
+
+    return register_and_login(api_client)
+
+
+def wait_for_server(url, process, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return False
+        try:
+            if requests.get(url, timeout=1).status_code == 200:
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(0.1)
+    return False
+
+
 @pytest.fixture(scope="session")
-def fastapi_server():
-    """
-    Start this checkout on its own port and return its URL.
-    """
-    with socket.socket() as server_socket, tempfile.TemporaryFile(mode="w+") as server_log:
-        server_socket.bind(('127.0.0.1', 0))
+def fastapi_server(setup_test_database):
+    with socket.socket() as server_socket, tempfile.TemporaryFile(mode="w+") as log:
+        server_socket.bind(("127.0.0.1", 0))
         server_socket.listen(128)
-        server_url = f"http://127.0.0.1:{server_socket.getsockname()[1]}"
+        origin = f"http://127.0.0.1:{server_socket.getsockname()[1]}"
+        env = {
+            **os.environ,
+            "APP_ORIGIN": origin,
+            "SMTP_HOST": "localhost",
+            "SMTP_PORT": "1025",
+        }
         process = subprocess.Popen(
-            [sys.executable, '-m', 'uvicorn', 'main:app', '--fd', str(server_socket.fileno())],
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "main:app",
+                "--fd",
+                str(server_socket.fileno()),
+            ],
             pass_fds=(server_socket.fileno(),),
-            stdout=server_log,
-            stderr=server_log,
+            stdout=log,
+            stderr=log,
+            env=env,
         )
         try:
-            if not wait_for_server(server_url, process):
-                server_log.seek(0)
-                raise ServerStartupError(f"Failed to start test server:\n{server_log.read()}")
-            yield server_url
+            if not wait_for_server(origin, process):
+                log.seek(0)
+                raise RuntimeError(f"Test server failed to start:\n{log.read()}")
+            yield origin
         finally:
             process.terminate()
             try:
@@ -242,105 +197,36 @@ def fastapi_server():
                 process.kill()
                 process.wait(timeout=5)
 
-# ======================================================================================
-# Browser and Page Fixtures (Optional)
-# ======================================================================================
+
 @pytest.fixture(scope="session")
-def browser_context():
-    """
-    Provide a Playwright browser context for UI tests.
-    """
+def browser_context(request):
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            args=['--no-sandbox', '--disable-dev-shm-usage']
-        )
-        logger.info("Playwright browser launched.")
-        try:
-            yield browser
-        finally:
-            logger.info("Closing Playwright browser.")
-            browser.close()
+        browser_type = getattr(playwright, request.config.getoption("--browser-engine"))
+        browser = browser_type.launch(headless=True)
+        yield browser
+        browser.close()
+
 
 @pytest.fixture
-def page(browser_context: Browser):
-    """
-    Provide a new browser page for each test.
-    """
-    context = browser_context.new_context(
-        viewport={'width': 1920, 'height': 1080},
-        ignore_https_errors=True
-    )
+def page(browser_context):
+    context = browser_context.new_context(viewport={"width": 1280, "height": 900})
     page = context.new_page()
-    logger.info("Created new browser page.")
-    try:
-        yield page
-    finally:
-        logger.info("Closing browser page and context.")
-        page.close()
-        context.close()
+    yield page
+    context.close()
 
-# ======================================================================================
-# Pytest Command-Line Options and Test Collection
-# ======================================================================================
+
 def pytest_addoption(parser):
-    """
-    Add command line options like --preserve-db or --run-slow, if needed.
-    """
     parser.addoption(
-        "--preserve-db",
-        action="store_true",
-        default=False,
-        help="Keep test database after tests, and skip table truncation."
+        "--browser-engine",
+        choices=("chromium", "firefox", "webkit"),
+        default="chromium",
     )
-    parser.addoption(
-        "--run-slow",
-        action="store_true",
-        default=False,
-        help="Run tests marked as slow"
-    )
+    parser.addoption("--preserve-db", action="store_true", default=False)
+    parser.addoption("--run-slow", action="store_true", default=False)
+
 
 def pytest_collection_modifyitems(config, items):
-    """
-    Automatically skip slow tests unless --run-slow is specified.
-    """
     if not config.getoption("--run-slow"):
-        skip_slow = pytest.mark.skip(reason="use --run-slow to run")
         for item in items:
             if "slow" in item.keywords:
-                item.add_marker(skip_slow)
-
-# ======================================================================================
-# How to Use This File
-# ======================================================================================
-"""
-Basic Examples:
-
-1. Test DB operations:
-   def test_create_user(db_session):
-       user = create_user_model(create_fake_user())
-       db_session.add(user)
-       db_session.commit()
-
-2. Using fake data:
-   def test_with_fake_data(fake_user_data):
-       user = create_user_model(fake_user_data)
-       # proceed with test logic...
-
-3. Working with a test user:
-   def test_user_update(test_user):
-       test_user.username = "new_username"
-       # test logic...
-
-4. Testing with multiple users:
-   @pytest.mark.parametrize('seed_users', [10], indirect=True)
-   def test_user_list(seed_users):
-       # seed_users contains 10 test users
-       assert len(seed_users) == 10
-
-Command Examples:
-- Basic run: pytest
-- Keep database afterward (skip table truncation & drop): pytest --preserve-db
-- Include slow tests: pytest --run-slow
-- Show output: pytest -v -s
-"""
+                item.add_marker(pytest.mark.skip(reason="use --run-slow to run"))

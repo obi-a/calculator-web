@@ -1,3 +1,4 @@
+from app.auth.security import hash_password
 # ======================================================================================
 # tests/integration/test_user.py
 # ======================================================================================
@@ -67,7 +68,7 @@ def test_session_handling(db_session):
         last_name="User",
         email="test1@example.com",
         username="testuser1",
-        password_hash=User.hash_password("password123")
+        password_hash=hash_password("password123")
     )
     db_session.add(user1)
     db_session.commit()
@@ -83,7 +84,7 @@ def test_session_handling(db_session):
             last_name="User",
             email="test1@example.com",  # Duplicate
             username="testuser2",
-            password_hash=User.hash_password("password456")
+            password_hash=hash_password("password456")
         )
         db_session.add(user2)
         db_session.commit()
@@ -101,7 +102,7 @@ def test_session_handling(db_session):
         last_name="User",
         email="test3@example.com",
         username="testuser3",
-        password_hash=User.hash_password("password789")
+        password_hash=hash_password("password789")
     )
     db_session.add(user3)
     db_session.commit()
@@ -310,7 +311,7 @@ def test_user_persistence_after_constraint(db_session):
             last_name="User",
             email="first@example.com",  # Duplicate
             username="seconduser",
-            password_hash=User.hash_password("password456")
+            password_hash=hash_password("password456")
         )
         db_session.add(duplicate_user)
         db_session.commit()
