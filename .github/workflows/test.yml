@@ -23,9 +23,15 @@ jobs:
          --health-interval 10s
          --health-timeout 5s
          --health-retries 5
+     mailpit:
+       image: axllent/mailpit:v1.27.4
+       ports:
+         - 1025:1025
+         - 8025:8025
    env:
      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fastapi_test_db
-     JWT_SECRET_KEY: ci-test-signing-key
+     JWT_SECRET_KEY: ci-only-signing-secret-at-least-32-bytes
+     APP_ORIGIN: http://testserver
    steps:
      - uses: actions/checkout@v5
      - uses: actions/setup-python@v6
@@ -37,7 +43,7 @@ jobs:
          path: |
            venv
            ~/.cache/pip
-         key: ${{ runner.os }}-python-3.12-pip-${{ hashFiles('**/requirements.txt') }}
+         key: ${{ runner.os }}-python-3.12-pip-${{ hashFiles('**/requirements*.txt') }}
          restore-keys: |
            ${{ runner.os }}-python-3.12-pip-
 
@@ -47,6 +53,12 @@ jobs:
          source venv/bin/activate
          pip install -r requirements.txt
          playwright install --with-deps chromium
+
+     - name: Apply migrations and verify schema
+       run: |
+         source venv/bin/activate
+         alembic upgrade head
+         alembic check
 
      - name: Run unit tests
        run: |
@@ -78,6 +90,17 @@ jobs:
 
      - name: Build image
        run: docker build -t app:test .
+
+     - name: Smoke-test the image
+       run: |
+         docker run -d --name calculator-smoke -p 127.0.0.1:8000:8000 -e JWT_SECRET_KEY=ci-only-smoke-signing-secret-at-least-32-bytes app:test
+         trap 'docker rm -f calculator-smoke' EXIT
+         for attempt in $(seq 1 30); do
+           if curl --fail --silent http://localhost:8000/ > /dev/null; then exit 0; fi
+           sleep 1
+         done
+         docker logs calculator-smoke
+         exit 1
 
      - name: Run Trivy vulnerability scanner
        uses: aquasecurity/trivy-action@master
