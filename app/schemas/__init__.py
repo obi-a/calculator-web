@@ -1,7 +1,7 @@
 # app/schemas/__init__.py
 
-from .base import UserBase, PasswordMixin, UserCreate, UserLogin
-from .user import UserRead, Token, TokenData
+from .base import PasswordMixin, UserBase, UserCreate, UserLogin
+from .user import Token, UserRead
 
 __all__ = [
     "UserBase",
@@ -10,5 +10,4 @@ __all__ = [
     "UserLogin",
     "UserRead",
     "Token",
-    "TokenData",
 ]

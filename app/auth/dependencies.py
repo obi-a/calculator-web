@@ -1,55 +1,57 @@
-# app/auth/dependencies.py
+"""Authenticate either explicit bearer credentials or a browser session cookie."""
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.auth.security import decode_access_token
 from app.database import get_db
 from app.models.user import User
-from app.schemas.user import UserRead
 
+COOKIE_NAME = "access_token"
 bearer_scheme = HTTPBearer(auto_error=False)
+cookie_scheme = APIKeyCookie(name=COOKIE_NAME, auto_error=False)
 
 
-def get_bearer_token(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> str:
-    """Accept the access token returned by the JSON login endpoint."""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return credentials.credentials
+def resolve_user(db: Session, authorization: str | None, cookie: str | None) -> User:
+    unauthorized = HTTPException(
+        401, "Could not validate credentials", headers={"WWW-Authenticate": "Bearer"}
+    )
+    if authorization is not None:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not value:
+            raise unauthorized
+        token = value
+    else:
+        token = cookie
+    claims = decode_access_token(token) if token else None
+    if claims is None:
+        raise unauthorized
+    user = db.scalar(
+        select(User)
+        .where(User.id == claims.sub)
+        .execution_options(populate_existing=True)
+    )
+    if user is None or not user.is_active or user.token_version != claims.ver:
+        raise unauthorized
+    return user
+
 
 def get_current_user(
+    request: Request,
     db: Session = Depends(get_db),
-    token: str = Depends(get_bearer_token),
-) -> UserRead:
-    """Dependency to get current user from JWT token."""
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    
-    user_id = User.verify_token(token)
-    if user_id is None:
-        raise credentials_exception
-    
-    user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
-        raise credentials_exception
-        
-    return UserRead.model_validate(user)
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    cookie: str | None = Depends(cookie_scheme),
+) -> User:
+    return resolve_user(db, request.headers.get("authorization"), cookie)
 
-def get_current_active_user(
-    current_user: UserRead = Depends(get_current_user)
-) -> UserRead:
-    """Dependency to get current active user."""
-    if not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Inactive user"
-        )
+
+def get_current_active_user(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
+
+
+def get_verified_user(current_user: User = Depends(get_current_active_user)) -> User:
+    if not current_user.is_verified:
+        raise HTTPException(403, "Confirm your email to use saved calculations.")
     return current_user
