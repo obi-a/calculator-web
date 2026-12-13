@@ -1,6 +1,6 @@
 """Select existing arithmetic functions."""
 
-from app.operations import add, subtract, multiply, divide
+from app.operations import add, divide, multiply, subtract
 
 
 def get_operation(calculation_type: str):
