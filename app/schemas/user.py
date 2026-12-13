@@ -1,67 +1,79 @@
-from typing import Optional
-from uuid import UUID
-from datetime import datetime
-from pydantic import BaseModel, EmailStr, ConfigDict
+"""Public account contracts never include credential or token-version fields."""
 
-from app.schemas.base import BcryptPassword
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.base import AccountEmail, CurrentPassword, Name, NewPassword, Username
+
 
 class UserRead(BaseModel):
-    """Schema for user response data"""
+    model_config = ConfigDict(from_attributes=True)
     id: UUID
     username: str
-    email: EmailStr
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
+    email: AccountEmail
+    pending_email: AccountEmail | None = None
+    first_name: str | None = None
+    last_name: str | None = None
     is_active: bool
     is_verified: bool
     created_at: datetime
     updated_at: datetime
 
-    model_config = ConfigDict(from_attributes=True)  # Enable mapping from ORM objects
-
 
 class Token(BaseModel):
-    """Schema for authentication token response"""
     access_token: str
     token_type: str = "bearer"
     user: UserRead
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
-                "token_type": "bearer",
-                "user": {
-                    "id": "123e4567-e89b-12d3-a456-426614174000",
-                    "username": "johndoe",
-                    "email": "john.doe@example.com",
-                    "first_name": "John",
-                    "last_name": "Doe",
-                    "is_active": True,
-                    "is_verified": False,
-                    "created_at": "2025-01-01T00:00:00",
-                    "updated_at": "2025-01-08T12:00:00",
-                },
-            }
-        }
-    )
+
+class AccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
-class TokenData(BaseModel):
-    """Schema for JWT token payload"""
-    user_id: Optional[UUID] = None
+class UserUpdate(AccountRequest):
+    username: Username | None = None
+    email: AccountEmail | None = None
+    first_name: Name | None = None
+    last_name: Name | None = None
+    current_password: CurrentPassword | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def validate_changes(self):
+        fields = self.model_fields_set - {"current_password"}
+        if not fields:
+            raise ValueError("Provide at least one profile field")
+        if any(
+            field in fields and getattr(self, field) is None
+            for field in ("username", "email")
+        ):
+            raise ValueError("Username and email cannot be null")
+        return self
 
 
-class UserLogin(BaseModel):
-    """Schema for user login"""
-    username: str
-    password: BcryptPassword
+class PasswordChange(AccountRequest):
+    current_password: CurrentPassword = Field(repr=False)
+    new_password: NewPassword = Field(repr=False)
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "username": "johndoe123",
-                "password": "SecurePass123",
-            }
-        }
-    )
+
+class EmailRequest(AccountRequest):
+    email: AccountEmail
+
+
+class TokenRequest(AccountRequest):
+    token: str = Field(min_length=32, max_length=128, repr=False)
+
+
+class PasswordReset(TokenRequest):
+    new_password: NewPassword = Field(repr=False)
+
+
+class Message(BaseModel):
+    message: str
+
+
+class VerificationResponse(Message):
+    user: UserRead
+    email_queued: bool
+    retry_after: int = Field(default=0, ge=0)
