@@ -20,7 +20,13 @@ These schemas act as DTOs, defining contracts between API and clients.
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, FiniteFloat, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    FiniteFloat,
+    field_validator,
+    model_validator,
+)
 
 
 class CalculationType(str, Enum):
