@@ -6,6 +6,21 @@ A web-based calculator powered by FastAPI with PostgreSQL-backed calculation his
 - [Docker Hub repository](https://hub.docker.com/r/decodeinvesting/calculator-web/)
 - [Reflection](REFLECTION.md)
 
+## New features and improvements
+- **User profiles:** Update your username, email, first name, and last name.
+- **Password changes:** Change your password by confirming your current password.
+- **Email confirmation:** Verify your email address and request a new confirmation link when needed.
+- **Email changes:** Keep your current email active until the new address is confirmed.
+- **Password recovery:** Reset a forgotten password using an expiring, single-use email link.
+- **Account notifications:** Receive email alerts about password and email changes.
+- **Browser sessions:** Automatic sign-in after registration, with sessions stored in HttpOnly cookies.
+- **Session protection:** Password changes, password resets, and confirmed email changes invalidate existing sessions.
+- **Verified account access:** Email confirmation is required to create and manage saved calculations.
+- **Security improvements:** Argon2 password hashing, CSRF protection, request throttling, and stronger input validation.
+- **Database migrations:** Alembic manages schema upgrades while preserving existing accounts and calculations.
+- **Local email testing:** Mailpit captures confirmation, recovery, and notification emails during development.
+- **Expanded test coverage:** Unit and integration tests, plus end-to-end tests in Chromium, Firefox, and WebKit.
+
 ## Run with Docker Compose
 
 Install Docker with Compose. Python 3.12 is needed for the host development/test workflow.
