@@ -601,6 +601,115 @@ def test_email_login_normalizes_domain_like_registration(api_client):
     )
 
 
+@pytest.mark.parametrize(
+    "email,username",
+    [
+        ("alice@example.com", "alice@EXAMPLE.COM"),
+        ("alice@bücher.de", "alice@xn--bcher-kva.de"),
+    ],
+)
+@pytest.mark.parametrize("email_first", [True, False])
+def test_email_username_collisions_are_rejected_in_both_registration_orders(
+    api_client, email, username, email_first
+):
+    email_owner = {**DATA, "email": email}
+    username_owner = {
+        "username": username,
+        "email": "other@example.com",
+        "password": NEW_PASSWORD,
+    }
+    first, second = (
+        (email_owner, username_owner) if email_first else (username_owner, email_owner)
+    )
+    created = api_client.post("/users/register", json=first)
+    assert created.status_code == 201
+    message_count = len(api_client.outbox)
+    rejected = api_client.post("/users/register", json=second)
+    assert rejected.status_code == 400
+    assert len(api_client.outbox) == message_count
+    for identifier in (first["username"], first["email"]):
+        login = api_client.post(
+            "/users/login",
+            json={"username": identifier, "password": first["password"]},
+        )
+        assert login.status_code == 200
+        assert login.json()["user"]["id"] == created.json()["id"]
+
+
+@pytest.mark.parametrize("field", ["username", "email"])
+def test_profile_cannot_introduce_normalized_email_username_collision(
+    api_client, authenticated, field
+):
+    user, headers = authenticated
+    other = {
+        **DATA,
+        "username": "other" if field == "username" else "alice@EXAMPLE.COM",
+    }
+    if field == "email":
+        other["email"] = "other@example.com"
+    assert api_client.post("/users/register", json=other).status_code == 201
+    message_count = len(api_client.outbox)
+    value = "alice@EXAMPLE.COM" if field == "username" else "alice@example.com"
+    response = api_client.patch(
+        "/users/me",
+        json={field: value, "current_password": PASSWORD},
+        headers=headers,
+    )
+    assert response.status_code == 400
+    assert len(api_client.outbox) == message_count
+    current = api_client.get("/users/me", headers=headers).json()
+    assert current["username"] == user["username"]
+    assert current["email"] == user["email"]
+    assert current["pending_email"] is None
+
+
+def test_email_confirmation_rechecks_normalized_username_collision(
+    api_client, authenticated, db_session
+):
+    user, headers = authenticated
+    staged = api_client.patch(
+        "/users/me",
+        json={"email": "pending@example.com", "current_password": PASSWORD},
+        headers=headers,
+    )
+    assert staged.status_code == 200
+    raw = email_token(api_client.outbox[-2])
+    assert api_client.post(
+        "/users/register",
+        json={**DATA, "username": "pending@EXAMPLE.COM"},
+    ).status_code == 201
+    message_count = len(api_client.outbox)
+    response = api_client.post("/users/confirm-email-change", json={"token": raw})
+    assert response.status_code == 400
+    assert len(api_client.outbox) == message_count
+    current = api_client.get("/users/me", headers=headers).json()
+    assert current["email"] == user["email"]
+    assert current["pending_email"] == "pending@example.com"
+    assert db_session.get(AccountToken, digest_token(raw)) is not None
+
+
+def test_email_shaped_username_preserves_spelling_and_local_part_case(api_client):
+    first = api_client.post(
+        "/users/register", json={**DATA, "email": "Alice@example.com"}
+    )
+    assert first.status_code == 201
+    second = api_client.post(
+        "/users/register",
+        json={**DATA, "username": "alice@EXAMPLE.COM", "email": "other@example.com"},
+    )
+    assert second.status_code == 201
+    assert second.json()["username"] == "alice@EXAMPLE.COM"
+    for identifier, identifier_owner in (
+        ("Alice@EXAMPLE.COM", first.json()["id"]),
+        ("alice@EXAMPLE.COM", second.json()["id"]),
+    ):
+        login = api_client.post(
+            "/users/login", json={"username": identifier, "password": PASSWORD}
+        )
+        assert login.status_code == 200
+        assert login.json()["user"]["id"] == identifier_owner
+
+
 def test_confirmation_cooldown_is_explicit_and_preserves_original_link(
     api_client, monkeypatch
 ):

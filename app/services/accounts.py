@@ -59,6 +59,13 @@ def lock_account(db: Session, current_user: User) -> User:
     return user
 
 
+def normalize_email_identifier(identifier: str) -> str:
+    try:
+        return str(EMAIL_ADAPTER.validate_python(identifier))
+    except ValidationError:
+        return identifier
+
+
 def check_unique(
     db: Session, username: str, email: str, user_id: UUID | None = None
 ) -> None:
@@ -66,13 +73,23 @@ def check_unique(
         or_(
             User.username == username,
             User.email == email,
-            User.email == username,
+            User.email == normalize_email_identifier(username),
             User.username == email,
         )
     )
     if user_id is not None:
         query = query.where(User.id != user_id)
     if db.scalar(query) is not None:
+        raise AccountError("Username or email already exists")
+    # Keep username spelling and case, but compare email-like usernames using
+    # the same domain/Unicode normalization as email login, in either direction.
+    email_usernames = select(User.username).where(User.username.contains("@"))
+    if user_id is not None:
+        email_usernames = email_usernames.where(User.id != user_id)
+    if any(
+        normalize_email_identifier(existing) == email
+        for existing in db.scalars(email_usernames)
+    ):
         raise AccountError("Username or email already exists")
 
 
@@ -105,10 +122,7 @@ def register_account(
 
 
 def authenticate(db: Session, identifier: str, password: str) -> User:
-    try:
-        email_identifier = str(EMAIL_ADAPTER.validate_python(identifier))
-    except ValidationError:
-        email_identifier = identifier
+    email_identifier = normalize_email_identifier(identifier)
     with transaction(db):
         matches = db.scalars(
             select(User)
