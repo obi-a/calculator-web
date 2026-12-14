@@ -201,6 +201,15 @@ pytest tests/integration --run-slow --junitxml=test-results/integration.xml
 pytest tests/e2e --junitxml=test-results/e2e.xml
 ```
 
+To run the browser suite in Firefox or WebKit, install those browsers and select
+the engine explicitly:
+
+```bash
+python -m playwright install --with-deps firefox webkit
+pytest tests/e2e --browser-engine firefox --junitxml=test-results/e2e-firefox.xml
+pytest tests/e2e --browser-engine webkit --junitxml=test-results/e2e-webkit.xml
+```
+
 Coverage reports appear in the terminal and `htmlcov/`; browser evidence and JUnit
 reports appear in `test-results/`. Migration tests use a temporary schema in the
 test database to verify that populated legacy data survives upgrade/downgrade.
@@ -231,6 +240,8 @@ requests. An explicit invalid Authorization header never falls back to cookies.
 
 Email domains are normalized; local parts and usernames keep their case-sensitive
 comparison policy across registration, login, updates, and recovery.
+An email-like username cannot overlap another account's email login, including
+equivalent domain spellings. These checks also apply to profile and email changes.
 
 `UserRead` adds `pending_email`. Passwords, hashes, and credential versions never
 appear in account responses. HTTP 204 responses have no JSON body.
@@ -278,7 +289,10 @@ and server. Public arithmetic endpoints are available without an account.
 ## CI and Docker Hub
 
 GitHub Actions runs unit, integration, and Playwright suites against PostgreSQL
-and Mailpit, checks migrations, builds and smoke-tests the image, then runs Trivy.
+and Mailpit. Unit and integration tests run once; the full browser suite runs in
+separate Chromium, Firefox, and WebKit jobs, each with its own supporting services
+and test artifacts. Image building, smoke testing, and Trivy scanning wait for all
+test jobs to pass. Migrations are checked before the unit and integration tests.
 Only successful pushes to `main` can publish `latest` and commit-SHA tags to
 [Docker Hub](https://hub.docker.com/r/decodeinvesting/calculator-web/).
 
