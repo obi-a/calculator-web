@@ -72,6 +72,34 @@ def test_registration_with_enter(page, fastapi_server, account_data, legacy_asse
     assert not legacy_requests
 
 
+def test_registration_can_recover_from_normalized_email_username_collision(
+    page, fastapi_server, registered_account
+):
+    suffix = uuid4().hex[:12]
+    page.goto(f"{fastapi_server}/register")
+    fill_registration(
+        page,
+        {
+            "username": registered_account["email"].replace("@example.com", "@EXAMPLE.COM"),
+            "email": f"other_{suffix}@example.com",
+            "password": PASSWORD,
+        },
+    )
+    with page.expect_response(
+        lambda response: response.url == f"{fastapi_server}/register"
+        and response.request.method == "POST"
+    ) as rejected:
+        page.get_by_role("button", name="Create account", exact=True).click()
+    assert rejected.value.status == 400
+    expect(page.locator("#errorAlert")).to_contain_text("Username or email already exists")
+    expect(page).to_have_url(f"{fastapi_server}/register")
+    page.get_by_label("Username", exact=True).fill(f"new_{suffix}")
+    page.get_by_label("Password", exact=True).fill(PASSWORD)
+    page.get_by_label("Confirm password", exact=True).fill(PASSWORD)
+    page.get_by_role("button", name="Create account", exact=True).click()
+    expect(page).to_have_url(f"{fastapi_server}/dashboard")
+
+
 def test_dashboard_avoids_cached_login_redirect(page, fastapi_server, registered_account):
     login_through_form(page, fastapi_server, registered_account)
     login_redirects = []
