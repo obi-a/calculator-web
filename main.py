@@ -10,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.assets import ASSET_VERSION, STATIC_DIRECTORY
 from app.auth.browser import BrowserSecurityMiddleware, clear_session
+from app.auth.dependencies import COOKIE_NAME
 from app.config import settings
 from app.errors import AccountError
 from app.routes import accounts, arithmetic, calculations, web
@@ -37,7 +38,12 @@ def error_response(request: Request, status_code: int, message: str, headers=Non
     response = JSONResponse(
         {"error": message}, status_code=status_code, headers=headers
     )
-    if status_code == 401 and "authorization" not in request.headers:
+    # A delayed anonymous response must not erase a cookie from a newer login.
+    if (
+        status_code == 401
+        and "authorization" not in request.headers
+        and COOKIE_NAME in request.cookies
+    ):
         clear_session(response)
     return response
 
@@ -64,7 +70,8 @@ async def invalid_request(request: Request, exc: RequestValidationError):
 async def sign_in_required(request: Request, exc: web.SignInRequired):
     target = "/login?session=expired" if exc.expired else "/login"
     response = RedirectResponse(target, status_code=303)
-    clear_session(response)
+    if exc.expired:
+        clear_session(response)
     return response
 
 

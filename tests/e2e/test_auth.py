@@ -122,6 +122,37 @@ def test_dashboard_avoids_cached_login_redirect(page, fastapi_server, registered
     assert not login_redirects
 
 
+def test_delayed_anonymous_session_check_preserves_new_session(
+    page, fastapi_server, registered_account
+):
+    session_url = f"{fastapi_server}/users/me"
+
+    def deliver_old_response_after_new_session(route):
+        assert "cookie" not in route.request.all_headers()
+        anonymous_response = route.fetch()
+        assert anonymous_response.status == 401
+        page.context.add_cookies(
+            [
+                {
+                    "name": "access_token",
+                    "value": create_access_token(UUID(registered_account["id"]), 0),
+                    "url": fastapi_server,
+                    "httpOnly": True,
+                    "sameSite": "Lax",
+                }
+            ]
+        )
+        route.fulfill(response=anonymous_response)
+
+    page.route(session_url, deliver_old_response_after_new_session, times=1)
+    with page.expect_response(session_url) as delayed_response:
+        page.goto(fastapi_server)
+    delayed_response.value.finished()
+    page.goto(f"{fastapi_server}/dashboard")
+    expect(page).to_have_url(f"{fastapi_server}/dashboard")
+    expect(page.locator("#account-name")).to_contain_text(registered_account["username"])
+
+
 def test_registration_waits_for_submit_handler(page, fastapi_server, account_data):
     pending_scripts = []
     submitted = []
