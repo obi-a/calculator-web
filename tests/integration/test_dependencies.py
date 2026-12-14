@@ -7,6 +7,23 @@ import pytest
 from app.models.user import User
 
 
+@pytest.mark.parametrize("cookie", [None, "invalid-token"])
+@pytest.mark.parametrize("path,status_code", [("/users/me", 401), ("/dashboard", 303)])
+def test_unauthorized_response_only_clears_a_supplied_cookie(
+    api_client, cookie, path, status_code
+):
+    if cookie:
+        api_client.cookies.set("access_token", cookie, domain="testserver.local", path="/")
+    response = api_client.get(path, follow_redirects=False)
+    assert response.status_code == status_code
+    if cookie:
+        assert "max-age=0" in response.headers["set-cookie"].lower()
+        assert api_client.cookies.get("access_token") is None
+    else:
+        # A delayed anonymous response must not erase a newer login cookie.
+        assert "set-cookie" not in response.headers
+
+
 @pytest.mark.parametrize(
     "authorization", ["Bearer invalid", "Basic invalid", "", "Bearer"]
 )

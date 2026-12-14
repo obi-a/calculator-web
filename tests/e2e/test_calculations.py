@@ -293,7 +293,7 @@ def test_protected_pages_reject_invalid_sessions(
             UUID(registered_account["id"]), 0, timedelta(seconds=-1)
         )
     if token:
-        page.goto(fastapi_server)
+        # Set the cookie before navigation, without a homepage session check.
         page.context.add_cookies(
             [
                 {
@@ -304,10 +304,18 @@ def test_protected_pages_reject_invalid_sessions(
                 }
             ]
         )
-    page.goto(f"{fastapi_server}{path}")
-    expect(page).to_have_url(
-        f"{fastapi_server}/login" + ("?session=expired" if token else "")
-    )
+    protected_url = f"{fastapi_server}{path}"
+    location = "/login" + ("?session=expired" if token else "")
+    with page.expect_response(
+        lambda response: response.url == protected_url
+        and response.request.is_navigation_request()
+    ) as navigation:
+        page.goto(protected_url)
+    assert navigation.value.status == 303
+    assert navigation.value.headers["location"] == location
+    if token:
+        expect(page.locator("#globalMessage")).to_contain_text("Your session has expired")
+    expect(page).to_have_url(f"{fastapi_server}{location}")
     assert page.evaluate("localStorage.getItem('access_token')") is None
 
 
