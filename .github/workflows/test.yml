@@ -8,7 +8,7 @@ on:
 
 jobs:
  test:
-   runs-on: ubuntu-latest
+   runs-on: ubuntu-24.04
    services:
      postgres:
        image: postgres:18
@@ -52,7 +52,6 @@ jobs:
          python -m venv venv
          source venv/bin/activate
          pip install -r requirements.txt
-         playwright install --with-deps chromium
 
      - name: Apply migrations and verify schema
        run: |
@@ -70,20 +69,81 @@ jobs:
          source venv/bin/activate
          pytest tests/integration/ --run-slow --junitxml=test-results/integration.xml
 
-     - name: Run Playwright E2E tests
-       run: |
-         source venv/bin/activate
-         pytest tests/e2e/ --junitxml=test-results/e2e.xml
-
      - name: Upload test results
        if: always()
        uses: actions/upload-artifact@v4
        with:
-         name: test-results
+         name: test-results-unit-integration
+         path: test-results/
+
+ e2e:
+   name: E2E (${{ matrix.browser }})
+   needs: test
+   # Keep the runner compatible with the pinned Playwright browser builds.
+   runs-on: ubuntu-24.04
+   strategy:
+     fail-fast: false
+     matrix:
+       browser: [chromium, firefox, webkit]
+   services:
+     postgres:
+       image: postgres:18
+       env:
+         POSTGRES_USER: postgres
+         POSTGRES_PASSWORD: postgres
+         POSTGRES_DB: fastapi_test_db
+       ports:
+         - 5432:5432
+       options: >-
+         --health-cmd "pg_isready -U postgres -d fastapi_test_db"
+         --health-interval 10s
+         --health-timeout 5s
+         --health-retries 5
+     mailpit:
+       image: axllent/mailpit:v1.27.4
+       ports:
+         - 1025:1025
+         - 8025:8025
+   env:
+     DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fastapi_test_db
+     JWT_SECRET_KEY: ci-only-signing-secret-at-least-32-bytes
+     APP_ORIGIN: http://testserver
+   steps:
+     - uses: actions/checkout@v5
+     - uses: actions/setup-python@v6
+       with:
+         python-version: '3.12'
+
+     - uses: actions/cache@v5
+       with:
+         path: |
+           venv
+           ~/.cache/pip
+         key: ${{ runner.os }}-python-3.12-pip-${{ hashFiles('**/requirements*.txt') }}
+         restore-keys: |
+           ${{ runner.os }}-python-3.12-pip-
+
+     - name: Install dependencies and browser
+       run: |
+         python -m venv venv
+         source venv/bin/activate
+         pip install -r requirements.txt
+         python -m playwright install --with-deps "${{ matrix.browser }}"
+
+     - name: Run Playwright E2E tests
+       run: |
+         source venv/bin/activate
+         pytest tests/e2e/ --browser-engine "${{ matrix.browser }}" --junitxml="test-results/e2e-${{ matrix.browser }}.xml"
+
+     - name: Upload browser test results
+       if: always()
+       uses: actions/upload-artifact@v4
+       with:
+         name: test-results-${{ matrix.browser }}
          path: test-results/
 
  security:
-   needs: test
+   needs: [test, e2e]
    runs-on: ubuntu-latest
    steps:
      - uses: actions/checkout@v5
